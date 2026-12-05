@@ -327,7 +327,7 @@ private fun UpdateCard(
 }
 
 private fun noteLines(notes: String): List<String> = notes.lineSequence()
-    .map { it.trim().trimStart('-', '*', ' ').replace("**", "").trim() }
+    .map { it.trim().trimStart('-', '*', ' ').replace("**", "").replace("`", "").trim() }
     .filter { it.isNotEmpty() && !it.startsWith("USFT ") && !it.startsWith("Install the APK") }
     .take(4)
     .toList()
