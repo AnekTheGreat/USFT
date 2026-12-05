@@ -15,9 +15,21 @@ data class ReleaseNote(
 object Changelog {
 
     /** The version this build reports. Must match versionName in app/build.gradle. */
-    const val APP_VERSION = "0.4"
+    const val APP_VERSION = "0.5"
 
     val notes: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.5",
+            date = "December 5, 2026 · 6:50 PM EST",
+            title = "Reads the file the way Excel wrote it",
+            items = listOf(
+                "Cells now come through with their Excel format applied, not just the raw number: 0.153846 reads 15.38%, 1299.5 reads $1,299.50, 1234567 reads 1,234,567 and a date stops showing as 45678.",
+                "Empty rows that Excel leaves out of the file entirely are kept, so the row numbers on screen are the sheet's own and no row slides up under the wrong number.",
+                "A cell that Excel splits into styled runs (half bold, half not) is joined back into the one string it reads as, and Japanese phonetic guides no longer get glued onto the text.",
+                "Workbooks authored on a Mac, which count their days from 1904 instead of 1900, get the right dates.",
+                "Formula cells show the result Excel stored with them, and boolean and error cells show TRUE and #DIV/0! instead of empty space."
+            )
+        ),
         ReleaseNote(
             version = "0.4",
             date = "December 5, 2026 · 6:20 PM EST",

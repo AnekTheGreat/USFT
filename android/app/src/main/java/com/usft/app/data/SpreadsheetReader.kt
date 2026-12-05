@@ -7,6 +7,7 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import kotlin.math.abs
@@ -16,6 +17,10 @@ import kotlin.math.abs
  *
  * xlsx/xlsm are zip containers of XML, so they are parsed with ZipFile + XmlPullParser.
  * ods is the same idea with a single content.xml. csv/tsv are parsed as delimited text.
+ *
+ * The xlsx side aims at the sheet Excel itself shows: shared strings (rich text included), the
+ * cell's number format (percent, currency, decimals, dates and times), the sheet's own row numbers
+ * even where Excel left empty rows out of the file, and both the 1900 and the 1904 date systems.
  */
 object SpreadsheetReader {
 
@@ -25,6 +30,19 @@ object SpreadsheetReader {
     private const val MAX_CHARS = 20_000
     private const val MAX_SHEETS = 100
     private val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+    /** The built-in number formats a cell style can point at by id instead of spelling out. */
+    private val BUILTIN_FORMATS: Map<Int, String> = mapOf(
+        0 to "General", 1 to "0", 2 to "0.00", 3 to "#,##0", 4 to "#,##0.00",
+        9 to "0%", 10 to "0.00%", 11 to "0.00E+00", 12 to "# ?/?", 13 to "# ??/??",
+        14 to "m/d/yy", 15 to "d-mmm-yy", 16 to "d-mmm", 17 to "mmm-yy",
+        18 to "h:mm AM/PM", 19 to "h:mm:ss AM/PM", 20 to "h:mm", 21 to "h:mm:ss",
+        22 to "m/d/yy h:mm", 27 to "yyyy-mm-dd", 30 to "m/d/yy", 36 to "yyyy-mm-dd",
+        37 to "#,##0 ;(#,##0)", 38 to "#,##0 ;[Red](#,##0)",
+        39 to "#,##0.00;(#,##0.00)", 40 to "#,##0.00;[Red](#,##0.00)",
+        45 to "mm:ss", 46 to "[h]:mm:ss", 47 to "mmss.0", 48 to "##0.0E+0", 49 to "@"
+    )
+    private val CURRENCY_SYMBOLS = charArrayOf('$', '€', '£', '¥', '₹')
 
     fun read(file: File, fileName: String): Workbook {
         val name = fileName.lowercase()
@@ -46,7 +64,8 @@ object SpreadsheetReader {
 
     private fun readXlsx(file: File, fileName: String): Workbook = ZipFile(file).use { zip ->
         val shared = readSharedStrings(zip)
-        val dateStyles = readDateStyles(zip)
+        val styles = readStyles(zip)
+        val date1904 = readDate1904(zip)
         val rels = readRelationships(zip)
 
         val sheetRefs = ArrayList<Pair<String, String>>()
@@ -69,7 +88,9 @@ object SpreadsheetReader {
         val sheets = ArrayList<Sheet>()
         for ((sheetName, target) in sheetRefs.take(MAX_SHEETS)) {
             val sheetEntry = entry(zip, target) ?: continue
-            sheets.add(Sheet(sheetName, readWorksheet(zip, sheetEntry, shared, dateStyles)))
+            sheets.add(
+                Sheet(sheetName, readWorksheet(zip, sheetEntry, shared, styles, date1904))
+            )
         }
         Workbook(fileName, sheets)
     }
@@ -78,7 +99,8 @@ object SpreadsheetReader {
         zip: ZipFile,
         sheetEntry: ZipEntry,
         shared: List<String>,
-        dateStyles: Set<Int>
+        styles: List<String>,
+        date1904: Boolean
     ): List<List<String>> {
         val rows = ArrayList<List<String>>()
         parse(zip, sheetEntry) { parser ->
@@ -97,6 +119,16 @@ object SpreadsheetReader {
                 when (event) {
                     XmlPullParser.START_TAG -> when (parser.name) {
                         "row" -> {
+                            // Excel leaves rows that hold nothing out of the file, so the rows it
+                            // does write are not contiguous. Pad the gaps with empty rows: row 17
+                            // on screen is then row 17 in Excel, and the rows below never slide up
+                            // under the wrong number.
+                            val declared = parser.getAttributeValue(null, "r")?.toIntOrNull()
+                            if (declared != null) {
+                                while (rows.size < declared - 1 && rows.size < MAX_ROWS) {
+                                    rows.add(emptyList())
+                                }
+                            }
                             row = ArrayList()
                             column = 0
                         }
@@ -119,21 +151,24 @@ object SpreadsheetReader {
                         "is" -> inInlineString = false
                         "c" -> {
                             if (column < MAX_COLS) {
-                                val text = cellText(type, value, inline.toString(), style, shared, dateStyles)
+                                val text = cellText(
+                                    type, value, inline.toString(), style, shared, styles, date1904
+                                )
                                 while (row.size < column) row.add("")
-                                if (row.size == column) row.add(text.take(MAX_CHARS)) else row[column] = text.take(MAX_CHARS)
+                                if (row.size == column) row.add(text.take(MAX_CHARS))
+                                else row[column] = text.take(MAX_CHARS)
                             }
                             column++
                         }
-                        "row" -> {
-                            val trimmed = trimRow(row)
-                            if (trimmed.isNotEmpty()) rows.add(trimmed)
-                        }
+                        "row" -> rows.add(trimRow(row))
                     }
                 }
             }
         }
-        return rows
+        // Excel often carries formatted-but-empty rows past the data; those are not part of it.
+        var end = rows.size
+        while (end > 0 && rows[end - 1].isEmpty()) end--
+        return if (end == rows.size) rows else rows.subList(0, end).toList()
     }
 
     private fun cellText(
@@ -142,30 +177,79 @@ object SpreadsheetReader {
         inline: String,
         style: Int,
         shared: List<String>,
-        dateStyles: Set<Int>
+        styles: List<String>,
+        date1904: Boolean
     ): String {
         if (inline.isNotEmpty()) return inline
         val text = raw ?: return ""
         return when (type) {
             "s" -> text.trim().toIntOrNull()?.let { shared.getOrNull(it) } ?: ""
             "b" -> if (text.trim() == "1") "TRUE" else "FALSE"
-            "e", "str", "inlineStr" -> text
-            else -> formatNumber(text, style, dateStyles)
+            "e", "str", "inlineStr", "d" -> text
+            else -> formatNumber(text, styles.getOrNull(style) ?: "General", date1904)
         }
     }
 
-    private fun formatNumber(raw: String, style: Int, dateStyles: Set<Int>): String {
+    /**
+     * One number, printed the way its cell format says Excel prints it. Without the format a
+     * percentage reads 0.153846 instead of 15.38%, a price loses its sign and a date shows 45678.
+     */
+    private fun formatNumber(raw: String, code: String, date1904: Boolean): String {
         val number = raw.trim().toDoubleOrNull() ?: return raw
-        if (style in dateStyles) return excelDate(number)
+        // "$"#,##0.00;[Red]-"$"#,##0.00  ->  the first section is the one for positive numbers.
+        val format = code.substringBefore(';')
+        if (isDateCode(format)) return excelDate(number, date1904)
+        if (format.contains('%')) return withFormat(number * 100.0, format) + "%"
+        currencySymbol(format)?.let { symbol ->
+            val digits = withFormat(abs(number), format)
+            return (if (number < 0) "-" else "") + symbol + digits
+        }
+        if (format.contains(',') || format.contains("0.0")) return withFormat(number, format)
         if (number == 0.0) return "0"
         if (abs(number) < 9e15 && number == Math.floor(number)) return number.toLong().toString()
         return BigDecimal(number).round(MathContext(10)).stripTrailingZeros().toPlainString()
     }
 
-    private fun excelDate(serial: Double): String {
-        if (serial <= 0.0) return "0"
-        val base = LocalDateTime.of(1899, 12, 30, 0, 0)
+    /** Rounds to the decimals the format asks for, grouped when it asks for thousands. */
+    private fun withFormat(value: Double, format: String): String {
+        val decimals = decimalsIn(format)
+        val pattern = if (format.contains(',')) "%,.${decimals}f" else "%.${decimals}f"
+        return String.format(Locale.US, pattern, value)
+    }
+
+    private fun decimalsIn(format: String): Int {
+        val dot = format.indexOf('.')
+        if (dot < 0) return 0
+        var count = 0
+        for (index in dot + 1 until format.length) {
+            when (format[index]) {
+                '0' -> count++
+                '#', '?' -> Unit
+                else -> break
+            }
+        }
+        return count.coerceIn(0, 6)
+    }
+
+    private fun currencySymbol(format: String): String? =
+        CURRENCY_SYMBOLS.firstOrNull { format.contains(it) }?.toString()
+
+    /** True when the format prints a date or a time: d/m/yy, mmm-yy, h:mm, [h]:mm:ss, ... */
+    private fun isDateCode(format: String): Boolean {
+        if (format.isBlank() || format.equals("General", ignoreCase = true)) return false
+        val cleaned = format
+            .replace(Regex("\"[^\"]*\""), "")
+            .replace(Regex("\\[[^\\]]*]"), "")
+        return cleaned.any {
+            it == 'y' || it == 'Y' || it == 'd' || it == 'D' || it == 'h' || it == 'H' || it == 's'
+        }
+    }
+
+    private fun excelDate(serial: Double, date1904: Boolean): String {
+        if (serial <= 0.0 && !date1904) return "0"
         val seconds = Math.round(serial * 86400.0)
+        val base = if (date1904) LocalDateTime.of(1904, 1, 1, 0, 0)
+        else LocalDateTime.of(1899, 12, 30, 0, 0)
         val moment = base.plusSeconds(seconds)
         return if (seconds % 86400L == 0L) moment.toLocalDate().toString() else moment.format(DATE_TIME)
     }
@@ -175,19 +259,27 @@ object SpreadsheetReader {
         val sharedEntry = entry(zip, "xl/sharedStrings.xml") ?: return strings
         parse(zip, sharedEntry) { parser ->
             var inItem = false
+            var inPhonetic = false
             val text = StringBuilder()
             while (true) {
                 val event = parser.next()
                 if (event == XmlPullParser.END_DOCUMENT) break
                 when (event) {
-                    XmlPullParser.START_TAG -> if (parser.name == "si") {
-                        inItem = true
-                        text.setLength(0)
+                    XmlPullParser.START_TAG -> when (parser.name) {
+                        "si" -> {
+                            inItem = true
+                            text.setLength(0)
+                        }
+                        // Pronunciation guides are not part of the cell's text.
+                        "rPh" -> inPhonetic = true
                     }
-                    XmlPullParser.TEXT -> if (inItem) text.append(parser.text)
-                    XmlPullParser.END_TAG -> if (parser.name == "si") {
-                        inItem = false
-                        strings.add(text.toString())
+                    XmlPullParser.TEXT -> if (inItem && !inPhonetic) text.append(parser.text)
+                    XmlPullParser.END_TAG -> when (parser.name) {
+                        "rPh" -> inPhonetic = false
+                        "si" -> {
+                            inItem = false
+                            strings.add(text.toString())
+                        }
                     }
                 }
             }
@@ -195,10 +287,14 @@ object SpreadsheetReader {
         return strings
     }
 
-    private fun readDateStyles(zip: ZipFile): Set<Int> {
-        val stylesEntry = entry(zip, "xl/styles.xml") ?: return emptySet()
-        val customFormats = HashMap<Int, String>()
-        val cellFormats = ArrayList<Int>()
+    /**
+     * Cell style index -> its number format code, in the order styles.xml declares the cellXfs.
+     * A cell only carries the index; the format that makes "0.1538" read "15.38%" lives here.
+     */
+    private fun readStyles(zip: ZipFile): List<String> {
+        val stylesEntry = entry(zip, "xl/styles.xml") ?: return emptyList()
+        val custom = HashMap<Int, String>()
+        val formats = ArrayList<Int>()
         parse(zip, stylesEntry) { parser ->
             var inCellXfs = false
             while (true) {
@@ -207,31 +303,36 @@ object SpreadsheetReader {
                 when (event) {
                     XmlPullParser.START_TAG -> when (parser.name) {
                         "numFmt" -> parser.getAttributeValue(null, "numFmtId")?.toIntOrNull()?.let { id ->
-                            customFormats[id] = parser.getAttributeValue(null, "formatCode") ?: ""
+                            custom[id] = parser.getAttributeValue(null, "formatCode").orEmpty()
                         }
                         "cellXfs" -> inCellXfs = true
                         "xf" -> if (inCellXfs) {
-                            cellFormats.add(parser.getAttributeValue(null, "numFmtId")?.toIntOrNull() ?: 0)
+                            formats.add(parser.getAttributeValue(null, "numFmtId")?.toIntOrNull() ?: 0)
                         }
                     }
                     XmlPullParser.END_TAG -> if (parser.name == "cellXfs") inCellXfs = false
                 }
             }
         }
-        val dates = HashSet<Int>()
-        cellFormats.forEachIndexed { index, formatId ->
-            if (isDateStyle(formatId, customFormats[formatId])) dates.add(index)
-        }
-        return dates
+        return formats.map { id -> custom[id] ?: BUILTIN_FORMATS[id] ?: "General" }
     }
 
-    private fun isDateStyle(formatId: Int, code: String?): Boolean {
-        if (formatId in 14..22 || formatId in 45..47) return true
-        if (code.isNullOrBlank()) return false
-        val cleaned = code
-            .replace(Regex("\"[^\"]*\""), "")
-            .replace(Regex("\\[[^\\]]*]"), "")
-        return cleaned.any { it == 'y' || it == 'Y' || it == 'd' || it == 'D' || it == 'h' || it == 'H' || it == 's' }
+    /** Mac-era workbooks count their days from 1904 instead of 1900. */
+    private fun readDate1904(zip: ZipFile): Boolean {
+        val workbookEntry = entry(zip, "xl/workbook.xml") ?: return false
+        var flag = false
+        parse(zip, workbookEntry) { parser ->
+            while (true) {
+                val event = parser.next()
+                if (event == XmlPullParser.END_DOCUMENT) break
+                if (event == XmlPullParser.START_TAG && parser.name == "workbookPr") {
+                    val value = parser.getAttributeValue(null, "date1904")
+                    flag = value == "1" || value.equals("true", ignoreCase = true)
+                    break
+                }
+            }
+        }
+        return flag
     }
 
     private fun readRelationships(zip: ZipFile): Map<String, String> {
