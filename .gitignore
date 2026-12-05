@@ -5,10 +5,10 @@ node_modules/
 
 # Android
 android/local.properties
-android/keystore.properties
-android/*.jks
-android/*.keystore
 android/.gradle/
+# android/keystore.properties and android/usft-release.jks are committed on purpose: every build
+# has to carry the same key or an over-the-air update cannot install over the last one. Move them
+# to Actions secrets before this app is ever published anywhere that matters.
 android/build/
 android/app/build/
 android/.idea/

@@ -1,6 +1,7 @@
 local.properties
-keystore.properties
-*.jks
+# usft-release.jks and keystore.properties are tracked on purpose: every build must carry the
+# same signature or an over-the-air update cannot install over the previous one.
+keystore.jks
 *.keystore
 .gradle/
 build/

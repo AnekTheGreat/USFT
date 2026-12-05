@@ -16,6 +16,8 @@ import com.usft.app.data.Recents
 import com.usft.app.data.ReleaseNote
 import com.usft.app.data.SpreadsheetException
 import com.usft.app.data.SpreadsheetReader
+import com.usft.app.data.UpdateState
+import com.usft.app.data.Updater
 import com.usft.app.data.Workbook
 import com.usft.app.ui.SettingsTab
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = Prefs(application)
 
     val version: String = Changelog.APP_VERSION
+
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
+        private set
 
     var recentFiles by mutableStateOf(recents.list())
         private set
@@ -55,6 +60,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Show the notes once per version: open until this build's popup is dismissed.
         if (prefs.lastSeenVersion != Changelog.APP_VERSION) whatsNew = Changelog.latest
+        // Quiet look at GitHub on launch; failures stay off the screen until asked for.
+        checkForUpdates(silent = true)
     }
 
     fun open(uri: Uri) {
@@ -98,6 +105,61 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissWhatsNew() {
         prefs.lastSeenVersion = Changelog.APP_VERSION
         whatsNew = null
+    }
+
+    /** A silent check never replaces the card with an error; a tapped one does. */
+    fun checkForUpdates(silent: Boolean = false) {
+        if (updateState is UpdateState.Checking || updateState is UpdateState.Downloading) return
+        if (!silent) updateState = UpdateState.Checking
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { Updater.check(Changelog.APP_VERSION) }
+            }
+            updateState = outcome.fold(
+                onSuccess = { info ->
+                    if (info == null) UpdateState.UpToDate else UpdateState.Available(info)
+                },
+                onFailure = { failure ->
+                    if (silent) {
+                        UpdateState.Idle
+                    } else {
+                        UpdateState.Failed(failure.message ?: "Couldn't check for updates.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun downloadUpdate() {
+        val info = (updateState as? UpdateState.Available)?.info ?: return
+        updateState = UpdateState.Downloading(info, 0f)
+        viewModelScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    val apk = Updater.download(getApplication(), info) { progress ->
+                        updateState = UpdateState.Downloading(info, progress)
+                    }
+                    UpdateState.Ready(info, apk, Updater.signatureMatches(getApplication(), apk))
+                }
+            }
+            updateState = outcome.getOrElse { failure ->
+                UpdateState.Failed(failure.message ?: "The download failed. Try again.")
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val ready = updateState as? UpdateState.Ready ?: return
+        val app = getApplication<Application>()
+        if (!Updater.canInstall(app)) {
+            Updater.openInstallPermissionSettings(app)
+            updateState = ready.copy(permissionNeeded = true)
+            return
+        }
+        val launched = runCatching { Updater.install(app, ready.apk) }.isSuccess
+        if (!launched) {
+            updateState = UpdateState.Failed("No installer took the file. Open it from Files instead.")
+        }
     }
 
     fun removeRecent(file: RecentFile) {

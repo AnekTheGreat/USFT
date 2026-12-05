@@ -34,6 +34,8 @@ import java.util.Locale
 fun HomeScreen(
     recents: List<RecentFile>,
     version: String,
+    updateVersion: String?,
+    onUpdate: () -> Unit,
     onOpen: () -> Unit,
     onOpenRecent: (RecentFile) -> Unit,
     onRemoveRecent: (RecentFile) -> Unit,
@@ -71,6 +73,39 @@ fun HomeScreen(
                     Icons.Default.Settings,
                     contentDescription = "Settings",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (updateVersion != null) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Accent.copy(alpha = 0.14f))
+                    .clickable(onClick = onUpdate)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Update to v$updateVersion",
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Accent
+                    )
+                    Text(
+                        "Open Settings → Updates to install it.",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    "Open →",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Accent
                 )
             }
         }

@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.usft.app.AppViewModel
+import com.usft.app.data.UpdateState
 
 @Composable
 fun UsftApp(model: AppViewModel) {
@@ -51,8 +52,12 @@ fun UsftApp(model: AppViewModel) {
             when {
                 model.settingsOpen -> SettingsScreen(
                     initialTab = model.settingsTab,
+                    updateState = model.updateState,
                     onBack = { model.closeSettings() },
-                    onShowWhatsNew = { model.showWhatsNew() }
+                    onShowWhatsNew = { model.showWhatsNew() },
+                    onCheckUpdates = { model.checkForUpdates() },
+                    onDownloadUpdate = { model.downloadUpdate() },
+                    onInstallUpdate = { model.installUpdate() }
                 )
                 workbook != null -> ViewerScreen(
                     workbook = workbook,
@@ -62,6 +67,8 @@ fun UsftApp(model: AppViewModel) {
                 else -> HomeScreen(
                     recents = model.recentFiles,
                     version = model.version,
+                    updateVersion = (model.updateState as? UpdateState.Available)?.info?.version,
+                    onUpdate = { model.openSettings(SettingsTab.Updates) },
                     onOpen = openPicker,
                     onOpenRecent = { model.open(Uri.parse(it.uri)) },
                     onRemoveRecent = { model.removeRecent(it) },

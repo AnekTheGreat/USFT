@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${KEYSTORE_BASE64:-}" ]; then
-            echo "No ANDROID_KEYSTORE_BASE64 secret set - building a debug-signed APK/AAB."
+            echo "No ANDROID_KEYSTORE_BASE64 secret - using the release key committed in android/."
             exit 0
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > android/keystore.jks
@@ -41,15 +41,30 @@ jobs:
             echo "keyPassword=${KEY_PASSWORD}"
           } > android/keystore.properties
 
+      - name: Read the version
+        id: version
+        run: |
+          set -euo pipefail
+          NAME=$(grep -m1 "versionName" android/app/build.gradle | sed -E "s/.*versionName '([^']+)'.*/\1/")
+          CODE=$(grep -m1 "versionCode" android/app/build.gradle | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "USFT $NAME ($CODE)"
+
       - name: Build APK and AAB
         working-directory: android
         run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Name the APK for the release
+        run: cp android/app/build/outputs/apk/release/app-release.apk "USFT-${{ steps.version.outputs.name }}.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: usft-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: |
+            USFT-${{ steps.version.outputs.name }}.apk
+            android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 90
 
@@ -60,3 +75,26 @@ jobs:
           path: android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 90
+
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          mkdir -p build-notes
+          NOTE="release-notes/${{ steps.version.outputs.name }}.md"
+          if [ -f "$NOTE" ]; then
+            cp "$NOTE" build-notes/body.md
+          else
+            printf 'USFT v%s\n\nUpdate from inside the app: Settings → Updates → Check for updates.\n' \
+              "${{ steps.version.outputs.name }}" > build-notes/body.md
+          fi
+
+      - name: Publish the APK as a GitHub release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: USFT v${{ steps.version.outputs.name }}
+          body_path: build-notes/body.md
+          files: USFT-${{ steps.version.outputs.name }}.apk
+          fail_on_unmatched_files: true
+          make_latest: true

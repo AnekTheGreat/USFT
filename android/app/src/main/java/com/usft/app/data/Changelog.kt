@@ -15,9 +15,22 @@ data class ReleaseNote(
 object Changelog {
 
     /** The version this build reports. Must match versionName in app/build.gradle. */
-    const val APP_VERSION = "0.1"
+    const val APP_VERSION = "0.2"
 
     val notes: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.2",
+            date = "December 5, 2026 · 3:00 PM EST",
+            title = "Updates without a cable",
+            items = listOf(
+                "Over-the-air updates: Settings → Updates has an App updates card that checks GitHub for a newer build, shows its notes and size, downloads the APK and opens Android's installer.",
+                "A banner on the home screen appears when a newer build is out, so you don't have to go looking for it.",
+                "Every push to main now publishes the signed APK to GitHub Releases (tag v0.2), which is the fixed place the app updates from. The Actions artifacts are still there.",
+                "Before installing, the app compares the downloaded APK's signing certificate with the copy on the phone and warns you if they differ, instead of letting Android fail silently.",
+                "Release builds use a release key kept with the project, so every build installs straight over the last one.",
+                "The check runs once when the app opens and whenever you tap Check for updates. Nothing about your files is sent anywhere."
+            )
+        ),
         ReleaseNote(
             version = "0.1",
             date = "December 5, 2026 · 12:15 PM EST",
