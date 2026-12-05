@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -64,6 +65,7 @@ import com.usft.app.data.Workbook
 
 private val RowNumberWidth = 44.dp
 private val CellWidth = 132.dp
+private val MinCellWidth = 72.dp
 private val HeaderHeight = 34.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -207,100 +209,108 @@ private fun SheetGrid(rows: List<List<String>>, columns: Int, onCell: (Cell) -> 
     // One scroll state for the header and every row keeps the columns lined up as they move.
     val horizontal = rememberScrollState()
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.width(RowNumberWidth).height(HeaderHeight),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    " # ",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Row(Modifier.horizontalScroll(horizontal)) {
-                repeat(columns) { column ->
-                    Box(
-                        modifier = Modifier
-                            .width(CellWidth)
-                            .height(HeaderHeight)
-                            .padding(horizontal = 9.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            columnName(column),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A sheet narrow enough to fit across the phone shows every column at once, so the first
+        // columns and the row labels never scroll out of sight; wider sheets keep the fixed width
+        // and scroll sideways.
+        val fitting = (maxWidth - RowNumberWidth) / columns
+        val cellWidth = if (fitting >= MinCellWidth) fitting.coerceAtMost(CellWidth) else CellWidth
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 48.dp)
-        ) {
-            itemsIndexed(rows) { index, row ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            if (index % 2 == 0) Color.Transparent
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
-                        )
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.width(RowNumberWidth).height(HeaderHeight),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(RowNumberWidth)
-                            .heightIn(min = 40.dp)
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Text(
-                            "${index + 1}",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(Modifier.horizontalScroll(horizontal)) {
-                        repeat(columns) { column ->
-                            val value = row.getOrNull(column).orEmpty()
-                            Box(
-                                modifier = Modifier
-                                    .width(CellWidth)
-                                    .heightIn(min = 40.dp)
-                                    .clickable { onCell(Cell("${columnName(column)}${index + 1}", value)) }
-                                    .padding(horizontal = 9.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    value,
-                                    fontSize = 13.sp,
-                                    lineHeight = 17.sp,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            VerticalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    Text(
+                        " # ",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(Modifier.horizontalScroll(horizontal)) {
+                    repeat(columns) { column ->
+                        Box(
+                            modifier = Modifier
+                                .width(cellWidth)
+                                .height(HeaderHeight)
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                columnName(column),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
                 }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 48.dp)
+            ) {
+                itemsIndexed(rows) { index, row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (index % 2 == 0) Color.Transparent
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(RowNumberWidth)
+                                .heightIn(min = 40.dp)
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Text(
+                                "${index + 1}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(Modifier.horizontalScroll(horizontal)) {
+                            repeat(columns) { column ->
+                                val value = row.getOrNull(column).orEmpty()
+                                Box(
+                                    modifier = Modifier
+                                        .width(cellWidth)
+                                        .heightIn(min = 40.dp)
+                                        .clickable { onCell(Cell("${columnName(column)}${index + 1}", value)) }
+                                        .padding(horizontal = 9.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        value,
+                                        fontSize = 13.sp,
+                                        lineHeight = 17.sp,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                VerticalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                }
             }
         }
     }

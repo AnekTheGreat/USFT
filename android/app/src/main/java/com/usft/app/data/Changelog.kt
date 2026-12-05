@@ -15,9 +15,20 @@ data class ReleaseNote(
 object Changelog {
 
     /** The version this build reports. Must match versionName in app/build.gradle. */
-    const val APP_VERSION = "0.3"
+    const val APP_VERSION = "0.4"
 
     val notes: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.4",
+            date = "December 5, 2026 · 6:20 PM EST",
+            title = "The whole sheet, not three columns of it",
+            items = listOf(
+                "Sheets with up to four columns now fit across the phone, so every column is on screen at once, including the first ones that say which row you're on.",
+                "That was the odd screen where the headers read C and D and a sliver of text sat against the row numbers: the grid had been swiped sideways and the columns that say which row you're on were off to the left.",
+                "Nothing was being dropped — the row count and the data were all there, just scrolled out of view.",
+                "Wider sheets (five columns and up) still scroll sideways at the same column width, and the column letters in the header always line up with the cells underneath."
+            )
+        ),
         ReleaseNote(
             version = "0.3",
             date = "December 5, 2026 · 5:45 PM EST",
