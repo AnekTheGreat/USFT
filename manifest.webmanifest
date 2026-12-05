@@ -1,0 +1,1 @@
+{"name":"USFT","short_name":"USFT","description":"Spreadsheet viewer made for phones","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#0c0d1c","theme_color":"#5146ff","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

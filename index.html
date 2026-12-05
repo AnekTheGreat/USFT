@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#5146ff">
+<title>USFT</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{--bg:#f5f5fb;--card:#fff;--ink:#12132a;--mute:#6b6d8a;--line:#e4e4f0;--acc:#5146ff;--acc2:#8b5cf6;--hot:#ff6b57;--hit:#ffe27a;--r:20px;--sh:0 8px 30px rgba(40,30,120,.10)}
+@media(prefers-color-scheme:dark){:root{--bg:#0c0d1c;--card:#171932;--ink:#ecedff;--mute:#9a9cc0;--line:#26294a;--acc:#7b72ff;--acc2:#a78bfa;--hit:#6b5a00;--sh:0 8px 30px rgba(0,0,0,.35)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{display:block}
+.view{position:fixed;inset:0;display:none;flex-direction:column}
+.view.on{display:flex}
+/* home */
+#home{overflow:auto;padding:calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 24px)}
+#home::before{content:"";position:absolute;inset:0 0 auto;height:420px;background:radial-gradient(60% 70% at 15% 0,rgba(81,70,255,.35),transparent 70%),radial-gradient(50% 60% at 95% 10%,rgba(255,107,87,.28),transparent 70%);pointer-events:none}
+.wrap{position:relative;max-width:560px;margin:0 auto;width:100%}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.02em;font-size:20px}
+.logo i{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;color:#fff}
+h1{font-size:clamp(34px,10vw,46px);line-height:1.04;letter-spacing:-.035em;margin:34px 0 10px;font-weight:800}
+.sub{color:var(--mute);margin:0 0 26px;max-width:32ch;font-size:16px}
+.drop{display:flex;align-items:center;gap:16px;width:100%;text-align:left;padding:20px;border-radius:var(--r);color:#fff;background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 14px 34px rgba(81,70,255,.38);transition:transform .15s}
+.drop:active{transform:scale(.98)}
+.drop .p{width:52px;height:52px;border-radius:16px;background:rgba(255,255,255,.2);display:grid;place-items:center;flex:none}
+.drop b{display:block;font-size:18px}.drop small{opacity:.85;font-size:13.5px}
+h2{font-size:14px;margin:30px 4px 10px;color:var(--mute);font-weight:650}
+.rec{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 8px 12px 12px;margin-bottom:10px;box-shadow:var(--sh)}
+.rec .o{flex:1;display:flex;align-items:center;gap:12px;text-align:left;min-width:0}
+.rec .fi{width:44px;height:44px;border-radius:13px;background:rgba(81,70,255,.12);color:var(--acc);display:grid;place-items:center;flex:none}
+.rec b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rec small{color:var(--mute)}
+.rec .x{width:40px;height:40px;border-radius:12px;color:var(--mute);display:grid;place-items:center}
+.none{background:var(--card);border:1px dashed var(--line);border-radius:18px;padding:22px;color:var(--mute);text-align:center}
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.feat div{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;font-size:13.5px;color:var(--mute)}
+.feat b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+.foot{margin:30px 0 4px;display:flex;align-items:center;justify-content:space-between;color:var(--mute);font-size:13px}
+.foot button{display:flex;gap:6px;align-items:center;padding:10px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);color:var(--ink);font-weight:600}
+/* viewer */
+.top{display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:var(--bg)}
+.top .t{flex:1;min-width:0;text-align:left;padding:6px 10px;border-radius:14px}
+.top .t b{display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .t small{color:var(--mute);font-size:12.5px}
+.ib{width:44px;height:44px;border-radius:14px;display:grid;place-items:center}
+.ib:active,.dk button:active{background:var(--line)}
+main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding-bottom:110px}
+.list{padding:6px 12px;display:grid;gap:10px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;text-align:left;width:100%;box-shadow:var(--sh)}
+.card h3{margin:0 0 8px;font-size:17px;letter-spacing:-.01em}
+.f{display:flex;gap:10px;padding:5px 0;border-top:1px solid var(--line)}
+.f:first-of-type{border-top:0}
+.f b{flex:0 0 38%;font-weight:500;color:var(--mute);font-size:13px}
+.f span{flex:1;overflow-wrap:anywhere}
+.more{color:var(--acc);font-size:13px;font-weight:650;padding-top:8px}
+.lk{color:var(--acc);font-weight:650;text-decoration:underline;text-underline-offset:3px}
+mark{background:var(--hit);color:inherit;border-radius:3px}
+.note{color:var(--mute);font-size:13px;padding:2px 6px;overflow-wrap:anywhere}
+.ttl{padding:6px 18px;max-width:720px;margin:0 auto;font-weight:700;color:var(--mute);font-size:13.5px}
+table{border-collapse:separate;border-spacing:0;font-size:13px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);background:var(--card);max-width:260px;min-width:72px;vertical-align:top;text-align:left}
+th{position:sticky;top:0;z-index:2;background:var(--acc);color:#fff;font-weight:650}
+td:first-child,th:first-child{position:sticky;left:0;z-index:1;border-right:1px solid var(--line)}
+th:first-child{z-index:3}
+.dk{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 14px);display:flex;gap:4px;padding:6px;border-radius:24px;background:var(--card);border:1px solid var(--line);box-shadow:0 12px 40px rgba(20,10,80,.28);z-index:5}
+.dk button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 18px;border-radius:18px;font-size:11.5px;font-weight:650;color:var(--mute)}
+.dk button.on{background:rgba(81,70,255,.14);color:var(--acc)}
+#sbar{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 92px);display:none;gap:8px;align-items:center;z-index:5;max-width:696px;margin:0 auto}
+#sbar.on{display:flex}
+#q{flex:1;min-width:0;height:48px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;font:inherit;box-shadow:var(--sh)}
+#cnt{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 10px;font-size:12.5px;color:var(--mute);white-space:nowrap}
+#sh{position:fixed;inset:0;background:rgba(10,8,40,.5);display:none;align-items:flex-end;z-index:20}
+#sh.on{display:flex}
+#sh>div{background:var(--card);width:100%;max-width:560px;margin:0 auto;max-height:80%;border-radius:26px 26px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+#sh input{margin:16px;height:46px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 14px;font:inherit}
+#sl{overflow:auto;padding:0 8px 12px}
+#sl button{display:block;width:100%;text-align:left;padding:14px;border-radius:12px}
+#sl button.cur{background:rgba(81,70,255,.12);color:var(--acc);font-weight:700}
+.empty{padding:60px 24px;text-align:center;color:var(--mute)}
+#upd{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);max-width:536px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:18px;padding:12px 12px 12px 16px;display:none;align-items:center;gap:10px;z-index:30;box-shadow:0 12px 36px rgba(0,0,0,.35)}
+#upd.on{display:flex}#upd span{flex:1;font-weight:600}
+#upd button{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;padding:10px 16px;border-radius:12px;font-weight:700}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 110px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;max-width:88%;z-index:40;display:none;font-weight:600}
+#toast.on{display:block}
+#busy{position:fixed;inset:0;background:rgba(10,8,40,.55);display:none;place-items:center;z-index:50;color:#fff;font-weight:700}
+#busy.on{display:grid}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body>
+<section class="view on" id="home"><div class="wrap">
+ <div class="logo"><i id="lg"></i>USFT</div>
+ <h1>Spreadsheets that fit your phone.</h1>
+ <p class="sub">Open any Excel or CSV file and read it as clean cards, or as a grid. Private and works offline.</p>
+ <button class="drop" id="o1"><span class="p" id="ic1"></span><span><b>Open a spreadsheet</b><small>.xlsx, .xls, .ods or .csv from your phone</small></span></button>
+ <h2>Recent files</h2><div id="rc"></div>
+ <div class="feat"><div><b>Cards or grid</b>Switch with one tap</div><div><b>Search and sort</b>Find any row fast</div><div><b>Live links</b>Jump between sheets</div><div><b>Offline</b>Files never leave your device</div></div>
+ <div class="foot"><span id="ver"></span><button id="cu"></button></div>
+</div></section>
+<section class="view" id="viewer">
+ <div class="top"><button class="ib" id="bk" aria-label="Back to home"></button><button class="t" id="tt"><b id="ttl"></b><small id="sub2"></small></button></div>
+ <main id="m"></main>
+ <div id="sbar"><input id="q" type="search" placeholder="Search this sheet" aria-label="Search this sheet"><span id="cnt"></span></div>
+ <nav class="dk"><button id="bs"></button><button id="bq"></button><button id="bv"></button></nav>
+</section>
+<div id="sh"><div><input id="sq" placeholder="Find a sheet" aria-label="Find a sheet"><div id="sl"></div></div></div>
+<div id="upd"><span>A new version of USFT is ready</span><button id="ub">Update</button></div>
+<div id="toast"></div><div id="busy">Opening…</div>
+<input type="file" id="fi" accept=".xlsx,.xlsm,.xls,.ods,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden>
+<script src="xlsx.mini.min.js"></script>
+<script>
+const VERSION='1.0',$=s=>document.querySelector(s),M=$('#m');
+const I=p=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const IC={back:'<path d="M15 18l-6-6 6-6"/>',layers:'<path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',rows:'<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',plus:'<path d="M12 5v14M5 12h14"/>',refresh:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>',logo:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M4 15h16M10 4v16"/>'};
+$('#lg').innerHTML=I(IC.logo);$('#ic1').innerHTML=I(IC.plus).replace('22','28').replace('22','28');
+$('#bk').innerHTML=I(IC.back);$('#ver').textContent='USFT v'+VERSION;$('#cu').innerHTML=I(IC.refresh).replace(/22/g,'16')+'Check for updates';
+let wb,names=[],cur='',mode='cards',q='',sc=-1,sd=1,stack=[],cache={},open=new Set(),curId=null;
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hl=s=>{s=esc(s);if(!q)return s;return s.replace(new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'),'<mark>$1</mark>')};
+let tm;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>t.classList.remove('on'),3800)};
+const busy=b=>$('#busy').classList.toggle('on',b);
+addEventListener('error',e=>{busy(false);toast('Error: '+(e.message||'something went wrong'))});
+addEventListener('unhandledrejection',e=>{busy(false);toast('Error: '+(e.reason&&e.reason.message||e.reason))});
+/* storage */
+const idb=()=>new Promise((r,j)=>{const o=indexedDB.open('usft',1);o.onupgradeneeded=()=>o.result.createObjectStore('f');o.onsuccess=()=>r(o.result);o.onerror=()=>j(o.error)});
+const dbGet=async k=>{const d=await idb();return new Promise(r=>{const x=d.transaction('f').objectStore('f').get(k);x.onsuccess=()=>r(x.result)})};
+const dbPut=async(k,v)=>{const d=await idb();return new Promise((r,j)=>{const t=d.transaction('f','readwrite');t.objectStore('f').put(v,k);t.oncomplete=r;t.onerror=()=>j(t.error)})};
+const dbDel=async k=>{const d=await idb();return new Promise(r=>{const t=d.transaction('f','readwrite');t.objectStore('f').delete(k);t.oncomplete=r})};
+const getIdx=async()=>(await dbGet('idx'))||[];
+/* parsing */
+const dec=t=>t.replace(/&#(\d+);/g,(m,n)=>String.fromCodePoint(+n)).replace(/&amp;/g,'&');
+const blank=t=>!t||t==='—'||t==='NaN'||t==='-';
+function parse(n){
+ if(cache[n])return cache[n];
+ const ws=wb.Sheets[n],rg=XLSX.utils.decode_range(ws['!ref']||'A1'),rows=[];
+ for(let r=rg.s.r;r<=rg.e.r;r++){const row=[];for(let c=rg.s.c;c<=rg.e.c;c++){const x=ws[XLSX.utils.encode_cell({r,c})];row.push(x?{t:String(x.w??x.v??'').trim(),l:x.l&&dec(x.l.location||x.l.Target||'')}:{t:''})}rows.push(row)}
+ const cnt=r=>r.filter(x=>x.t).length,w=Math.max(0,...rows.map(cnt));
+ const h=w>=3?rows.findIndex(r=>cnt(r)>=Math.max(2,w*.5)):-1;let o;
+ if(h<0)o={text:rows.map(r=>r.map(x=>x.t).filter(Boolean).join('  ')).filter(Boolean)};
+ else{const head=rows[h].map(x=>x.t),data=[],notes=[];
+  rows.slice(h+1).forEach(r=>{const k=cnt(r);if(!k)return;(k===1&&w>3?notes:data).push(r)});
+  const ix=head.map((x,i)=>x||data.some(r=>r[i].t)?i:-1).filter(i=>i>=0);
+  o={title:rows.slice(0,h).map(r=>r.map(x=>x.t).filter(Boolean).join(' ')).filter(Boolean).join(' · '),head:ix.map(i=>head[i]||'Column '+(i+1)),data:data.map(r=>ix.map(i=>r[i])),notes:notes.map(r=>r.map(x=>x.t).filter(Boolean).join(' '))}}
+ return cache[n]=o;
+}
+function cell(x){
+ if(x.l){const m=x.l.match(/^#?'?(.+?)'?!/),s=m&&names.find(n=>n===m[1]);
+  if(s)return`<a class="lk" data-go="${esc(s)}">${hl(x.t)}</a>`;
+  if(/^https?:/.test(x.l))return`<a class="lk" href="${esc(x.l)}" target="_blank" rel="noopener">${hl(x.t)}</a>`}
+ return hl(x.t);
+}
+function dock(){$('#bs').innerHTML=I(IC.layers)+'Sheets';$('#bq').innerHTML=I(IC.search)+'Search';$('#bv').innerHTML=I(mode==='cards'?IC.grid:IC.rows)+(mode==='cards'?'Grid':'Cards');$('#bq').classList.toggle('on',$('#sbar').classList.contains('on'))}
+function render(){
+ const d=parse(cur);$('#ttl').textContent=cur;$('#bv').hidden=!d.head;dock();
+ $('#sub2').textContent=(d.data?d.data.length+' rows · ':'')+names.length+' sheets'+(stack.length?'':'');
+ if(d.text){const t=d.text.filter(x=>!q||x.toLowerCase().includes(q.toLowerCase()));
+  M.innerHTML='<div class="list">'+t.map(x=>`<div class="card">${hl(x)}</div>`).join('')+'</div>';$('#cnt').textContent=t.length+' lines';return}
+ const ql=q.toLowerCase();let rows=d.data.filter(r=>!ql||r.some(x=>x.t.toLowerCase().includes(ql)));
+ if(sc>=0){const f=s=>parseFloat(s.replace(/[$,]/g,'')),num=rows.every(r=>blank(r[sc].t)||!isNaN(f(r[sc].t)));
+  rows=[...rows].sort((a,b)=>{const x=a[sc].t,y=b[sc].t;return(num?((blank(x)?-1e18:f(x))-(blank(y)?-1e18:f(y))):x.localeCompare(y,undefined,{numeric:true}))*sd})}
+ $('#cnt').textContent=rows.length+' of '+d.data.length;
+ const ttl=d.title?`<div class="ttl">${hl(d.title)}</div>`:'',notes=d.notes.length&&!q?'<div class="list">'+d.notes.map(n=>`<div class="note">${hl(n)}</div>`).join('')+'</div>':'';
+ if(!rows.length){M.innerHTML=ttl+'<div class="empty">No rows match “'+esc(q)+'”.</div>';return}
+ if(mode==='grid'){M.innerHTML=ttl+`<table><thead><tr>${d.head.map((h,i)=>`<th data-s="${i}">${esc(h)}${sc===i?(sd>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(x=>`<td>${cell(x)}</td>`).join('')+'</tr>').join('')}</tbody></table>`+notes;return}
+ const pr=['Model','Console','Game','Protagonist','Name','Title','Section','Topic'].map(k=>d.head.indexOf(k)).find(i=>i>=0),ti=pr!==undefined?pr:Math.max(0,d.head.findIndex(h=>h&&h!=='#'));
+ M.innerHTML=ttl+'<div class="list">'+rows.map(r=>{const id=cur+'|'+r.map(x=>x.t).join('').slice(0,40),fs=r.map((x,i)=>i!==ti&&d.head[i]!=='#'&&!blank(x.t)?[d.head[i],x]:null).filter(Boolean),ex=open.has(id);
+  return`<div class="card" data-o="${esc(id)}"><h3>${cell(r[ti])}</h3>${(ex?fs:fs.slice(0,6)).map(([h,x])=>`<div class="f"><b>${esc(h)}</b><span>${cell(x)}</span></div>`).join('')}${fs.length>6?`<div class="more">${ex?'Show fewer':'Show all '+fs.length+' fields'}</div>`:''}</div>`}).join('')+'</div>'+notes;
+}
+function go(n,push=true){if(push&&cur)stack.push(cur);cur=n;q='';$('#q').value='';sc=-1;render();M.scrollTop=0;try{localStorage.setItem('usft.sheet.'+curId,n)}catch(e){}}
+function show(v){document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id===v))}
+function openBook(buf,id){
+ wb=XLSX.read(buf,{type:'array'});names=wb.SheetNames;cache={};stack=[];open.clear();curId=id;
+ let s=null;try{s=localStorage.getItem('usft.sheet.'+id)}catch(e){}
+ $('#sbar').classList.remove('on');show('viewer');go(names.includes(s)?s:names[0],false);
+}
+async function pick(f){
+ if(!f)return;busy(true);
+ try{const b=await f.arrayBuffer();await new Promise(r=>setTimeout(r,30));
+  const id='f'+Date.now();openBook(b,id);
+  let idx=await getIdx();idx.unshift({id,name:f.name,size:f.size,t:Date.now(),n:names.length});
+  for(const o of idx.slice(6))await dbDel('b'+o.id);idx=idx.slice(0,6);
+  await dbPut('b'+id,b).catch(()=>toast('Opened, but could not save it to Recent files (storage full?)'));await dbPut('idx',idx);}
+ catch(e){toast('Could not open that file: '+(e.message||e));show('home')}
+ busy(false);$('#fi').value='';
+}
+async function home(){
+ show('home');const idx=await getIdx();
+ $('#rc').innerHTML=idx.length?idx.map(o=>`<div class="rec"><button class="o" data-f="${o.id}"><span class="fi">${I(IC.file)}</span><span style="min-width:0"><b>${esc(o.name)}</b><small>${o.n} sheets · ${o.size>1048576?(o.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(o.size/1024))+' KB'} · ${new Date(o.t).toLocaleDateString()}</small></span></button><button class="x" data-d="${o.id}" aria-label="Remove ${esc(o.name)}">${I(IC.x)}</button></div>`).join(''):'<div class="none">Files you open appear here so you can jump back in.</div>';
+}
+function sheets(){const f=$('#sq').value.toLowerCase();$('#sl').innerHTML=names.filter(n=>n.toLowerCase().includes(f)).map(n=>`<button data-go="${esc(n)}" class="${n===cur?'cur':''}">${esc(n)}</button>`).join('')}
+document.addEventListener('click',async e=>{
+ const t=e.target,g=t.closest('[data-go]');
+ if(g){e.preventDefault();$('#sh').classList.remove('on');go(g.dataset.go);return}
+ if(t.closest('a[href]'))return;
+ if(t.closest('#o1'))return $('#fi').click();
+ const f=t.closest('[data-f]');if(f){busy(true);try{const b=await dbGet('b'+f.dataset.f);if(!b)throw Error('File is no longer stored. Open it again.');await new Promise(r=>setTimeout(r,30));openBook(b,f.dataset.f)}catch(er){toast(er.message)}busy(false);return}
+ const d=t.closest('[data-d]');if(d){await dbDel('b'+d.dataset.d);await dbPut('idx',(await getIdx()).filter(o=>o.id!==d.dataset.d));home();return}
+ if(t.closest('#bk')){if(stack.length){cur=stack.pop();q='';$('#q').value='';render()}else home();return}
+ if(t.closest('#bs,#tt')){$('#sq').value='';sheets();$('#sh').classList.add('on');return}
+ if(t===$('#sh'))return $('#sh').classList.remove('on');
+ if(t.closest('#bq')){const s=$('#sbar');s.classList.toggle('on');if(s.classList.contains('on'))$('#q').focus();else{q='';$('#q').value='';render()}dock();return}
+ if(t.closest('#bv')){mode=mode==='cards'?'grid':'cards';render();return}
+ if(t.closest('#cu'))return checkUpd(true);
+ const th=t.closest('th[data-s]');if(th){const i=+th.dataset.s;sd=sc===i?-sd:1;sc=i;render();return}
+ const c=t.closest('[data-o]');if(c){const id=c.dataset.o;open.has(id)?open.delete(id):open.add(id);const y=M.scrollTop;render();M.scrollTop=y}
+});
+$('#fi').onchange=e=>pick(e.target.files[0]);
+$('#q').oninput=e=>{q=e.target.value.trim();render()};$('#sq').oninput=sheets;
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();pick(e.dataTransfer.files[0])});
+/* over-the-air updates: a new sw.js is detected, downloaded in the background, then applied when you tap Update */
+let reg,applying=false;
+const showUpd=()=>$('#upd').classList.add('on');
+async function checkUpd(manual){
+ if(!reg){if(manual)toast('Updates work once USFT is opened from its web address');return}
+ try{await reg.update()}catch(e){if(manual)toast('Could not reach the update server. Check your connection.');return}
+ await new Promise(r=>setTimeout(r,900));
+ if(reg.waiting)showUpd();else if(manual)toast('You have the latest version (v'+VERSION+')');
+}
+$('#ub').onclick=()=>{applying=true;if(reg&&reg.waiting)reg.waiting.postMessage('skip');else location.reload()};
+if('serviceWorker'in navigator&&/^https?:/.test(location.protocol)){
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(applying)location.reload()});
+ navigator.serviceWorker.register('sw.js').then(r=>{reg=r;if(r.waiting&&navigator.serviceWorker.controller)showUpd();
+  r.addEventListener('updatefound',()=>{const w=r.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)showUpd()})});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})}).catch(()=>{});
+}
+home();
+</script>
+</body></html>
