@@ -1,10 +1,26 @@
 package com.usft.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -12,27 +28,52 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.usft.app.data.Workbook
 
+private val RowNumberWidth = 44.dp
+private val CellWidth = 132.dp
+private val HeaderHeight = 34.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ViewerScreen(workbook: Workbook, onBack: () -> Unit) {
+fun ViewerScreen(workbook: Workbook, onBack: () -> Unit, onSettings: () -> Unit) {
     var sheetIndex by remember(workbook) { mutableStateOf(0) }
     var query by remember(workbook) { mutableStateOf("") }
     var searching by remember(workbook) { mutableStateOf(false) }
-    var grid by remember(workbook) { mutableStateOf(false) }
     var sheetMenuOpen by remember { mutableStateOf(false) }
+    var picked by remember(workbook) { mutableStateOf<Cell?>(null) }
 
     val safeIndex = sheetIndex.coerceIn(0, workbook.sheets.lastIndex)
     val sheet = workbook.sheets[safeIndex]
@@ -41,7 +82,9 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit) {
         if (needle.isEmpty()) sheet.rows
         else sheet.rows.filter { row -> row.any { it.contains(needle, ignoreCase = true) } }
     }
-    val header = remember(sheet) { if (sheet.rows.size > 1) sheet.rows.first() else null }
+    val columns = remember(rows) {
+        (rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -61,18 +104,19 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit) {
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { sheetMenuOpen = true }
-                                .padding(vertical = 6.dp, horizontal = 4.dp)
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
                         ) {
                             Text(
                                 workbook.fileName,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                "${sheet.name} · ${sheet.rows.size} rows",
+                                "${sheet.name} · ${sheet.rows.size} rows · $columns cols",
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -110,8 +154,12 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit) {
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextButton(onClick = { grid = !grid }) {
-                        Text(if (grid) "Cards" else "Grid", fontSize = 13.sp)
+                    IconButton(onClick = onSettings) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             )
@@ -136,154 +184,179 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit) {
                 )
             }
 
-            when {
-                rows.isEmpty() -> EmptyState(
-                    message = if (query.isBlank()) "This sheet is empty." else "Nothing matches \"$query\"."
+            if (rows.isEmpty()) {
+                EmptyState(
+                    message = if (query.isBlank()) "This sheet is empty."
+                    else "Nothing matches \"$query\"."
                 )
-                grid -> GridTable(rows)
-                else -> CardsList(rows, header)
+            } else {
+                SheetGrid(rows = rows, columns = columns) { cell -> picked = cell }
             }
         }
     }
-}
 
-@Composable
-private fun CardsList(rows: List<List<String>>, header: List<String>?) {
-    LazyColumn(
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(count = rows.size) { index ->
-            RowCard(index + 1, rows[index], header)
-        }
+    picked?.let { cell ->
+        CellDialog(cell) { picked = null }
     }
 }
 
-@Composable
-private fun RowCard(number: Int, cells: List<String>, header: List<String>?) {
-    val titleIndex = cells.indexOfFirst { it.isNotBlank() }
-    val title = if (titleIndex >= 0) cells[titleIndex] else "Row $number"
-    val pairs = cells.mapIndexedNotNull { index, value ->
-        if (value.isNotBlank() && index != titleIndex) index to value else null
-    }
-    val shown = pairs.take(8)
+private data class Cell(val label: String, val text: String)
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+@Composable
+private fun SheetGrid(rows: List<List<String>>, columns: Int, onCell: (Cell) -> Unit) {
+    // One scroll state for the header and every row keeps the columns lined up as they move.
+    val horizontal = rememberScrollState()
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.width(RowNumberWidth).height(HeaderHeight),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
-                    "#$number",
+                    " # ",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    title,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-
-            shown.forEach { (index, value) ->
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.padding(top = 9.dp, bottom = 9.dp)
-                )
-                Row {
-                    Text(
-                        label(index, header),
-                        modifier = Modifier.weight(0.38f),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        value,
-                        modifier = Modifier.weight(0.62f),
-                        fontSize = 14.sp,
-                        maxLines = 6,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            Row(Modifier.horizontalScroll(horizontal)) {
+                repeat(columns) { column ->
+                    Box(
+                        modifier = Modifier
+                            .width(CellWidth)
+                            .height(HeaderHeight)
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            columnName(column),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
-            }
-
-            if (pairs.size > shown.size) {
-                Text(
-                    "+${pairs.size - shown.size} more",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GridTable(rows: List<List<String>>) {
-    val horizontal = rememberScrollState()
-    val vertical = rememberScrollState()
-    val columns = remember(rows) { (rows.maxOfOrNull { it.size } ?: 0).coerceAtMost(30) }
-    val cellWidth = 116.dp
-    val tableWidth = cellWidth * columns.toFloat()
-    val headerRow = rows.firstOrNull().orEmpty()
-
-    Column(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
-        Row(
-            modifier = Modifier
-                .width(tableWidth)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            repeat(columns) { column ->
-                GridCell(headerRow.getOrElse(column) { "" }, cellWidth, isHeader = true)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        Column(Modifier.weight(1f).verticalScroll(vertical)) {
-            rows.drop(1).forEachIndexed { index, row ->
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 48.dp)
+        ) {
+            itemsIndexed(rows) { index, row ->
                 Row(
                     modifier = Modifier
-                        .width(tableWidth)
+                        .fillMaxWidth()
                         .background(
                             if (index % 2 == 0) Color.Transparent
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
                         )
                 ) {
-                    repeat(columns) { column ->
-                        GridCell(row.getOrElse(column) { "" }, cellWidth, isHeader = false)
+                    Box(
+                        modifier = Modifier
+                            .width(RowNumberWidth)
+                            .heightIn(min = 40.dp)
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Text(
+                            "${index + 1}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(Modifier.horizontalScroll(horizontal)) {
+                        repeat(columns) { column ->
+                            val value = row.getOrNull(column).orEmpty()
+                            Box(
+                                modifier = Modifier
+                                    .width(CellWidth)
+                                    .heightIn(min = 40.dp)
+                                    .clickable { onCell(Cell("${columnName(column)}${index + 1}", value)) }
+                                    .padding(horizontal = 9.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    value,
+                                    fontSize = 13.sp,
+                                    lineHeight = 17.sp,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            VerticalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 )
             }
-            Spacer(Modifier.height(96.dp))
         }
     }
 }
 
 @Composable
-private fun GridCell(text: String, width: Dp, isHeader: Boolean) {
-    Text(
-        text = text,
-        modifier = Modifier
-            .width(width)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        fontSize = 12.5.sp,
-        fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
-        maxLines = 4,
-        overflow = TextOverflow.Ellipsis
+private fun CellDialog(cell: Cell, onClose: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    cell.label,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (cell.text.isBlank()) "empty cell" else "${cell.text.length} characters",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            if (cell.text.isBlank()) {
+                Text(
+                    "This cell is empty.",
+                    fontSize = 13.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(
+                    Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp)
+                ) {
+                    Text(cell.text, fontSize = 14.sp, lineHeight = 20.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (cell.text.isNotBlank()) {
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText(cell.label, cell.text))
+                        onClose()
+                    }) { Text("Copy") }
+                }
+                TextButton(onClick = onClose) { Text("Close") }
+            }
+        }
     )
 }
 
@@ -299,7 +372,14 @@ private fun EmptyState(message: String) {
     }
 }
 
-private fun label(index: Int, header: List<String>?): String {
-    val fromHeader = header?.getOrNull(index)?.trim().orEmpty()
-    return fromHeader.ifEmpty { "Column ${index + 1}" }
+/** 0 -> A, 25 -> Z, 26 -> AA. */
+private fun columnName(index: Int): String {
+    var value = index
+    val name = StringBuilder()
+    while (true) {
+        name.insert(0, ('A' + value % 26))
+        value = value / 26 - 1
+        if (value < 0) break
+    }
+    return name.toString()
 }

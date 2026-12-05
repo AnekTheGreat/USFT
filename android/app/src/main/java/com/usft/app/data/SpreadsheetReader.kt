@@ -19,10 +19,11 @@ import kotlin.math.abs
  */
 object SpreadsheetReader {
 
-    private const val MAX_ROWS = 3000
-    private const val MAX_COLS = 80
-    private const val MAX_CHARS = 400
-    private const val MAX_SHEETS = 40
+    // Big enough for real sheets, small enough that a runaway file can't exhaust memory.
+    private const val MAX_ROWS = 20_000
+    private const val MAX_COLS = 256
+    private const val MAX_CHARS = 20_000
+    private const val MAX_SHEETS = 100
     private val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
     fun read(file: File, fileName: String): Workbook {
@@ -342,7 +343,7 @@ object SpreadsheetReader {
 
     private fun readDelimited(file: File, fileName: String, delimiter: Char): Workbook {
         val text = file.inputStream().bufferedReader().use { reader ->
-            val buffer = CharArray(8 * 1024 * 1024)
+            val buffer = CharArray(32 * 1024 * 1024)
             val read = reader.read(buffer)
             if (read <= 0) "" else String(buffer, 0, read).removePrefix("\uFEFF")
         }

@@ -25,12 +25,16 @@ If an installed copy seems stuck on an old version, clear the site data once, th
 ## Android app
 The `android/` folder is a native Kotlin app (Jetpack Compose) that reads `.xlsx`, `.xlsm`, `.ods`, `.csv` and `.tsv` on the device — no WebView. Legacy `.xls` is not supported yet.
 
+Sheets open as a real grid: A/B/C column headers, numbered rows, both directions scrollable, up to 100 sheets of 20,000 rows × 256 columns. A cell shows four lines and opens its full value (with Copy) on tap. The gear in the top-right corner opens Settings, which has **Updates** (every release with its Eastern date and time), **Other apps** (the rest of the shelf) and **About**. A What's new popup appears once per version; the notes live in `android/app/src/main/java/com/usft/app/data/Changelog.kt`.
+
 Every push builds both packages and attaches them to the workflow run: **Actions → Build APK and AAB → Artifacts** (`usft-apk` for sideloading, `usft-aab` for Google Play). Builds are debug-signed unless you add a release key under Settings → Secrets and variables → Actions:
 
 - `ANDROID_KEYSTORE_BASE64` — `base64 -w0 release.jks`
 - `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 Locally: `cd android && ./gradlew assembleRelease bundleRelease` (JDK 17 + Android SDK 34).
+
+`android/testdata/make_sample.py <outdir>` writes `UStats.xlsx` (two sheets, one 60×40), `UStats.ods` and `UStats.csv` for testing the viewer without a real file.
 
 ## Files
 - `index.html`: the whole app

@@ -12,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -39,32 +40,58 @@ fun UsftApp(model: AppViewModel) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val workbook = model.workbook
-        if (workbook == null) {
-            HomeScreen(
-                recents = model.recentFiles,
-                onOpen = openPicker,
-                onOpenRecent = { model.open(Uri.parse(it.uri)) },
-                onRemoveRecent = { model.removeRecent(it) }
-            )
-        } else {
-            ViewerScreen(
-                workbook = workbook,
-                onBack = { model.closeFile() }
-            )
-        }
+    // Surface supplies the content colour, so plain Text gets onBackground instead of black.
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            val workbook = model.workbook
+            when {
+                model.settingsOpen -> SettingsScreen(
+                    initialTab = model.settingsTab,
+                    onBack = { model.closeSettings() },
+                    onShowWhatsNew = { model.showWhatsNew() }
+                )
+                workbook != null -> ViewerScreen(
+                    workbook = workbook,
+                    onBack = { model.closeFile() },
+                    onSettings = { model.openSettings(SettingsTab.Updates) }
+                )
+                else -> HomeScreen(
+                    recents = model.recentFiles,
+                    version = model.version,
+                    onOpen = openPicker,
+                    onOpenRecent = { model.open(Uri.parse(it.uri)) },
+                    onRemoveRecent = { model.removeRecent(it) },
+                    onSettings = { model.openSettings(SettingsTab.Updates) }
+                )
+            }
 
-        SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+            SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
 
-        if (model.loading) {
-            Box(
-                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = Accent)
+            if (model.loading) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Accent)
+                }
             }
         }
+    }
+
+    val whatsNew = model.whatsNew
+    if (whatsNew != null) {
+        WhatsNewDialog(
+            note = whatsNew,
+            onDismiss = { model.dismissWhatsNew() },
+            onReadAll = {
+                model.dismissWhatsNew()
+                model.openSettings(SettingsTab.Updates)
+            }
+        )
     }
 }
 

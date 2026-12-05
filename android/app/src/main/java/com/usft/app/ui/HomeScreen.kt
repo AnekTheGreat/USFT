@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,9 +33,11 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     recents: List<RecentFile>,
+    version: String,
     onOpen: () -> Unit,
     onOpenRecent: (RecentFile) -> Unit,
-    onRemoveRecent: (RecentFile) -> Unit
+    onRemoveRecent: (RecentFile) -> Unit,
+    onSettings: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -45,18 +48,31 @@ fun HomeScreen(
     ) {
         Spacer(Modifier.height(20.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Brush.linearGradient(listOf(Accent, Accent2))),
-                contentAlignment = Alignment.Center
-            ) {
-                GridGlyph()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(Brush.linearGradient(listOf(Accent, Accent2))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GridGlyph()
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("USFT", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp)
             }
-            Spacer(Modifier.width(10.dp))
-            Text("USFT", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp)
+            IconButton(onClick = onSettings) {
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         Spacer(Modifier.height(28.dp))
@@ -109,8 +125,8 @@ fun HomeScreen(
 
         Spacer(Modifier.height(26.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FeatureCard("Cards view", "One card per row", Modifier.weight(1f))
-            FeatureCard("Grid view", "Sticky header, sideways scroll", Modifier.weight(1f))
+            FeatureCard("Real grid", "A to Z, every cell", Modifier.weight(1f))
+            FeatureCard("Tap a cell", "Read or copy it whole", Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -129,7 +145,7 @@ fun HomeScreen(
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text("USFT", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("v$version", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(28.dp))
     }
@@ -236,9 +252,14 @@ private fun FeatureCard(title: String, subtitle: String, modifier: Modifier = Mo
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(14.dp)
     ) {
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(2.dp))
         Text(
+            title,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(2.dp))
+                Text(
             subtitle,
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -9,11 +9,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.usft.app.data.Changelog
+import com.usft.app.data.Prefs
 import com.usft.app.data.RecentFile
 import com.usft.app.data.Recents
+import com.usft.app.data.ReleaseNote
 import com.usft.app.data.SpreadsheetException
 import com.usft.app.data.SpreadsheetReader
 import com.usft.app.data.Workbook
+import com.usft.app.ui.SettingsTab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -22,6 +26,9 @@ import java.io.File
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val recents = Recents(application)
+    private val prefs = Prefs(application)
+
+    val version: String = Changelog.APP_VERSION
 
     var recentFiles by mutableStateOf(recents.list())
         private set
@@ -34,6 +41,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     var error by mutableStateOf<String?>(null)
         private set
+
+    var settingsOpen by mutableStateOf(false)
+        private set
+
+    var settingsTab by mutableStateOf(SettingsTab.Updates)
+        private set
+
+    /** Non-null while the What's new popup should be on screen. */
+    var whatsNew by mutableStateOf<ReleaseNote?>(null)
+        private set
+
+    init {
+        // Show the notes once per version: open until this build's popup is dismissed.
+        if (prefs.lastSeenVersion != Changelog.APP_VERSION) whatsNew = Changelog.latest
+    }
 
     fun open(uri: Uri) {
         loading = true
@@ -58,6 +80,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeFile() {
         workbook = null
+    }
+
+    fun openSettings(tab: SettingsTab) {
+        settingsTab = tab
+        settingsOpen = true
+    }
+
+    fun closeSettings() {
+        settingsOpen = false
+    }
+
+    fun showWhatsNew() {
+        whatsNew = Changelog.latest
+    }
+
+    fun dismissWhatsNew() {
+        prefs.lastSeenVersion = Changelog.APP_VERSION
+        whatsNew = null
     }
 
     fun removeRecent(file: RecentFile) {
