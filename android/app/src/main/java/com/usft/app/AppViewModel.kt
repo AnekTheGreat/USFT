@@ -1,6 +1,7 @@
 package com.usft.app
 
 import android.app.Application
+import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -21,6 +22,7 @@ import com.usft.app.data.Updater
 import com.usft.app.data.Workbook
 import com.usft.app.ui.SettingsTab
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -132,34 +134,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadUpdate() {
         val info = (updateState as? UpdateState.Available)?.info ?: return
+        val app = getApplication<Application>()
         updateState = UpdateState.Downloading(info, 0f)
         viewModelScope.launch {
-            val outcome = runCatching {
-                withContext(Dispatchers.IO) {
-                    val apk = Updater.download(getApplication(), info) { progress ->
-                        updateState = UpdateState.Downloading(info, progress)
+            val id = runCatching {
+                withContext(Dispatchers.IO) { Updater.enqueueDownload(app, info) }
+            }.getOrElse { failure ->
+                updateState = UpdateState.Failed(
+                    failure.message ?: "The download didn't start. Try again."
+                )
+                return@launch
+            }
+
+            // Ride along with Android's downloader so the card can show how far it has got.
+            repeat(1200) {
+                val snapshot = withContext(Dispatchers.IO) { Updater.snapshot(app, id) }
+                if (snapshot == null) {
+                    updateState = UpdateState.Failed("The download disappeared. Try again.")
+                    return@launch
+                }
+                when (snapshot.status) {
+                    DownloadManager.STATUS_SUCCESSFUL -> {
+                        updateState = UpdateState.Downloaded(info)
+                        return@launch
                     }
-                    UpdateState.Ready(info, apk, Updater.signatureMatches(getApplication(), apk))
+                    DownloadManager.STATUS_FAILED -> {
+                        // ERROR_FILE_ALREADY_EXISTS: the same APK is already sitting in Downloads.
+                        updateState = if (snapshot.reason == DownloadManager.ERROR_FILE_ALREADY_EXISTS) {
+                            UpdateState.Downloaded(info)
+                        } else {
+                            UpdateState.Failed("The download failed. Tap Download update to try again.")
+                        }
+                        return@launch
+                    }
+                    else -> {
+                        updateState = UpdateState.Downloading(info, snapshot.progress)
+                        delay(700)
+                    }
                 }
             }
-            updateState = outcome.getOrElse { failure ->
-                UpdateState.Failed(failure.message ?: "The download failed. Try again.")
-            }
+            updateState = UpdateState.Downloaded(info)
         }
     }
 
-    fun installUpdate() {
-        val ready = updateState as? UpdateState.Ready ?: return
-        val app = getApplication<Application>()
-        if (!Updater.canInstall(app)) {
-            Updater.openInstallPermissionSettings(app)
-            updateState = ready.copy(permissionNeeded = true)
-            return
-        }
-        val launched = runCatching { Updater.install(app, ready.apk) }.isSuccess
-        if (!launched) {
-            updateState = UpdateState.Failed("No installer took the file. Open it from Files instead.")
-        }
+    /** The APK is in Downloads; Android's installer takes it from there. */
+    fun openDownloads() {
+        Updater.openDownloads(getApplication())
     }
 
     fun removeRecent(file: RecentFile) {

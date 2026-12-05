@@ -57,7 +57,7 @@ fun UsftApp(model: AppViewModel) {
                     onShowWhatsNew = { model.showWhatsNew() },
                     onCheckUpdates = { model.checkForUpdates() },
                     onDownloadUpdate = { model.downloadUpdate() },
-                    onInstallUpdate = { model.installUpdate() }
+                    onOpenDownloads = { model.openDownloads() }
                 )
                 workbook != null -> ViewerScreen(
                     workbook = workbook,

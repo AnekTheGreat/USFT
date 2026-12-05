@@ -1,18 +1,13 @@
 package com.usft.app.data
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
+import android.os.Environment
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 /** A newer build published on GitHub Releases. */
 data class UpdateInfo(
@@ -30,20 +25,19 @@ sealed interface UpdateState {
     data object UpToDate : UpdateState
     data class Available(val info: UpdateInfo) : UpdateState
     data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
-    data class Ready(
-        val info: UpdateInfo,
-        val apk: File,
-        val sameSignature: Boolean?,
-        val permissionNeeded: Boolean = false
-    ) : UpdateState
+    data class Downloaded(val info: UpdateInfo) : UpdateState
     data class Failed(val message: String) : UpdateState
 }
+
+/** Where Android's downloader has got to with the APK. */
+data class DownloadSnapshot(val status: Int, val progress: Float, val reason: Int)
 
 class UpdateException(message: String) : Exception(message)
 
 /**
- * Over-the-air updates, the Android version: ask GitHub for the newest release, download its APK,
- * check it is signed like the copy already on the phone, then hand it to the system installer.
+ * Over-the-air updates, the Android version: ask GitHub for the newest release, then hand the APK
+ * to Android's own downloader. The system installs the file from its notification, so USFT never
+ * holds REQUEST_INSTALL_PACKAGES — an app that installs apps is what Play Protect blocks.
  */
 object Updater {
 
@@ -79,91 +73,53 @@ object Updater {
         return UpdateInfo(tag, notes, apkUrl, page, size)
     }
 
-    /** Blocking. Downloads to cache/updates and reports 0f..1f as it goes. */
-    fun download(context: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val target = File(dir, "USFT-${info.version}.apk")
-        val part = File(dir, "USFT-${info.version}.part")
-        if (part.exists()) part.delete()
-
-        val connection = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/octet-stream")
-            setRequestProperty("User-Agent", "USFT-Android")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw UpdateException("GitHub answered $code while downloading.")
-            val total = if (connection.contentLengthLong > 0) {
-                connection.contentLengthLong
-            } else {
-                info.sizeBytes
-            }
-            connection.inputStream.use { input ->
-                part.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var done = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
-                        done += read
-                        if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
-                    }
-                }
-            }
-        } finally {
-            connection.disconnect()
-        }
-
-        if (part.length() < 4096) {
-            part.delete()
-            throw UpdateException("The download stopped early. Try again.")
-        }
-        if (target.exists()) target.delete()
-        if (!part.renameTo(target)) throw UpdateException("Couldn't save the update file.")
-        return target
-    }
-
     /**
-     * True when the downloaded APK carries the same signing certificate as the installed app,
-     * false when it doesn't (Android would refuse the install), null when it can't be read.
+     * Puts the APK in Downloads with Android's downloader, not in the app's own cache. The download
+     * keeps going when the app is closed, the notification installs it, and no permission is asked.
      */
-    fun signatureMatches(context: Context, apk: File): Boolean? {
-        val archive = archiveInfo(context.packageManager, apk) ?: return null
-        val installed = installedInfo(context) ?: return null
-        val archiveDigests = digests(archive)
-        val installedDigests = digests(installed)
-        if (archiveDigests.isEmpty() || installedDigests.isEmpty()) return null
-        return archiveDigests == installedDigests
+    fun enqueueDownload(context: Context, info: UpdateInfo): Long {
+        val request = DownloadManager.Request(Uri.parse(info.apkUrl))
+            .setTitle("USFT ${info.version}")
+            .setDescription("Update package")
+            .setMimeType(INSTALLER)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, apkName(info))
+        return runCatching { manager(context).enqueue(request) }
+            .getOrElse { throw UpdateException("The phone's downloader didn't take the file.") }
     }
 
-    /** Android 8+ needs a per-app grant before an app may open a package installer. */
-    fun canInstall(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
+    /** Null when the downloader no longer knows the request (cleared from Downloads, app data wiped). */
+    fun snapshot(context: Context, id: Long): DownloadSnapshot? {
+        val cursor = runCatching {
+            manager(context).query(DownloadManager.Query().setFilterById(id))
+        }.getOrNull() ?: return null
+        cursor.use {
+            if (!it.moveToFirst()) return null
+            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            val done = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+            return DownloadSnapshot(status, progress, reason)
+        }
+    }
 
-    fun openInstallPermissionSettings(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    /** Opens the system Downloads screen, where the APK installs with a tap. */
+    fun openDownloads(context: Context) {
         runCatching {
             context.startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
     }
 
-    fun install(context: Context, apk: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, INSTALLER)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
+    fun apkName(info: UpdateInfo): String = "USFT-${info.version}.apk"
+
+    private fun manager(context: Context): DownloadManager =
+        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
 
     private fun request(url: String): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -200,41 +156,4 @@ object Updater {
 
     private fun numbers(version: String): List<Int> =
         Regex("\\d+").findAll(version).map { it.value.toIntOrNull() ?: 0 }.toList()
-
-    private fun archiveInfo(manager: PackageManager, apk: File): PackageInfo? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            manager.getPackageArchiveInfo(
-                apk.absolutePath,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            manager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
-        }
-
-    private fun installedInfo(context: Context): PackageInfo? = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-        }
-    }.getOrNull()
-
-    private fun digests(info: PackageInfo): Set<String> {
-        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners ?: info.signingInfo?.signingCertificateHistory
-        } else {
-            @Suppress("DEPRECATION")
-            info.signatures
-        }
-        return signatures.orEmpty().mapTo(mutableSetOf()) { signature ->
-            MessageDigest.getInstance("SHA-256")
-                .digest(signature.toByteArray())
-                .joinToString("") { byte -> "%02x".format(byte) }
-        }
-    }
 }

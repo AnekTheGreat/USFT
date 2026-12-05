@@ -72,7 +72,7 @@ fun SettingsScreen(
     onShowWhatsNew: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit
+    onOpenDownloads: () -> Unit
 ) {
     var tab by remember { mutableStateOf(initialTab) }
     val tabs = SettingsTab.entries
@@ -123,7 +123,7 @@ fun SettingsScreen(
                     state = updateState,
                     onCheck = onCheckUpdates,
                     onDownload = onDownloadUpdate,
-                    onInstall = onInstallUpdate
+                    onOpenDownloads = onOpenDownloads
                 )
                 SettingsTab.OtherApps -> OtherAppsPane()
                 SettingsTab.About -> AboutPane(onShowWhatsNew = onShowWhatsNew)
@@ -137,13 +137,13 @@ private fun UpdatesPane(
     state: UpdateState,
     onCheck: () -> Unit,
     onDownload: () -> Unit,
-    onInstall: () -> Unit
+    onOpenDownloads: () -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { UpdateCard(state, onCheck, onDownload, onInstall) }
+        item { UpdateCard(state, onCheck, onDownload, onOpenDownloads) }
 
         item {
             Column(Modifier.padding(top = 6.dp, bottom = 4.dp)) {
@@ -168,7 +168,7 @@ private fun UpdateCard(
     state: UpdateState,
     onCheck: () -> Unit,
     onDownload: () -> Unit,
-    onInstall: () -> Unit
+    onOpenDownloads: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -195,7 +195,7 @@ private fun UpdateCard(
             when (state) {
                 UpdateState.Idle -> {
                     Text(
-                        "Checks this app's GitHub releases for a newer build, then installs it here. Nothing about your files is sent.",
+                        "Checks this app's GitHub releases for a newer build, then hands the APK to Android's downloader and installer. Nothing about your files is sent.",
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurface
@@ -271,7 +271,7 @@ private fun UpdateCard(
                     )
                 }
 
-                is UpdateState.Ready -> {
+                is UpdateState.Downloaded -> {
                     Text(
                         "v${state.info.version} downloaded",
                         fontSize = 15.sp,
@@ -280,32 +280,21 @@ private fun UpdateCard(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Android will ask before installing. Your recent files and settings stay put.",
+                        "Android installs it, not USFT. Tap the USFT download in your notifications and confirm; the first time, allow installs from Downloads. Your recent files and settings stay put.",
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (state.permissionNeeded) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Allow USFT to install apps on the screen that just opened, then come back and tap Install update.",
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                            color = Accent
-                        )
-                    }
-                    if (state.sameSignature == false) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "This file is signed with a different key from the copy installed, so Android will refuse it. Uninstall USFT once, then install this file.",
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "If Play Protect still flags the file, choose More details → Install anyway.",
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = onInstall) { Text("Install update") }
+                        Button(onClick = onOpenDownloads) { Text("Open downloads") }
                         Spacer(Modifier.width(8.dp))
                         TextButton(onClick = onCheck) { Text("Check again") }
                     }
@@ -525,7 +514,7 @@ private fun AboutPane(onShowWhatsNew: () -> Unit) {
         SettingsRow("Read-only viewer", "Nothing leaves the phone, and it works offline.")
         SettingsRow("Formats", "xlsx · xlsm · ods · csv · tsv")
         SettingsRow("Sheets", "Up to 100 sheets, 20,000 rows and 256 columns each.")
-        SettingsRow("Updates", "Settings → Updates checks GitHub and installs the new build.")
+        SettingsRow("Updates", "Settings → Updates checks GitHub Releases and downloads the new build.")
         Spacer(Modifier.height(14.dp))
         TextButton(onClick = onShowWhatsNew) {
             Text("Show what's new in v${Changelog.APP_VERSION}")

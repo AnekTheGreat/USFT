@@ -15,9 +15,21 @@ data class ReleaseNote(
 object Changelog {
 
     /** The version this build reports. Must match versionName in app/build.gradle. */
-    const val APP_VERSION = "0.2"
+    const val APP_VERSION = "0.3"
 
     val notes: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.3",
+            date = "December 5, 2026 · 5:45 PM EST",
+            title = "An update Play Protect doesn't block",
+            items = listOf(
+                "v0.2's APK got \"Harmful app blocked\" from Play Protect because USFT asked for the install-apps permission so it could open Android's installer itself. That is the same shape as a malware dropper.",
+                "The permission is gone. Download update now hands the APK to Android's own downloader, which drops it in Downloads, and the system installs it from the notification.",
+                "The App updates card ends with Open downloads instead of Install update, and says what to tap next. The download also keeps going if you close the app.",
+                "The signing-certificate check went with the in-app installer; Android's installer reports a key mismatch itself.",
+                "Unchanged: the GitHub Releases check at launch and from the card, the release notes and size in the card, and nothing about your files ever being sent."
+            )
+        ),
         ReleaseNote(
             version = "0.2",
             date = "December 5, 2026 · 3:00 PM EST",
