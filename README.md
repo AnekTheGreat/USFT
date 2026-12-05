@@ -22,6 +22,16 @@ Settings → Pages → Deploy from branch → `main` / root. Open the Pages URL 
 
 If an installed copy seems stuck on an old version, clear the site data once, then reinstall.
 
+## Android app
+The `android/` folder is a native Kotlin app (Jetpack Compose) that reads `.xlsx`, `.xlsm`, `.ods`, `.csv` and `.tsv` on the device — no WebView. Legacy `.xls` is not supported yet.
+
+Every push builds both packages and attaches them to the workflow run: **Actions → Build APK and AAB → Artifacts** (`usft-apk` for sideloading, `usft-aab` for Google Play). Builds are debug-signed unless you add a release key under Settings → Secrets and variables → Actions:
+
+- `ANDROID_KEYSTORE_BASE64` — `base64 -w0 release.jks`
+- `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+
+Locally: `cd android && ./gradlew assembleRelease bundleRelease` (JDK 17 + Android SDK 34).
+
 ## Files
 - `index.html`: the whole app
 - `sw.js`: offline cache and update logic
