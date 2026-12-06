@@ -31,6 +31,9 @@ object SpreadsheetReader {
     private const val MAX_SHEETS = 100
     private val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
+    /** A cell reference as links write it: "B7", "$B$7", "AA12". */
+    private val CELL_REF = Regex("^\\$?([A-Za-z]{1,3})\\$?([0-9]{1,7})$")
+
     /** The built-in number formats a cell style can point at by id instead of spelling out. */
     private val BUILTIN_FORMATS: Map<Int, String> = mapOf(
         0 to "General", 1 to "0", 2 to "0.00", 3 to "#,##0", 4 to "#,##0.00",
@@ -88,21 +91,27 @@ object SpreadsheetReader {
         val sheets = ArrayList<Sheet>()
         for ((sheetName, target) in sheetRefs.take(MAX_SHEETS)) {
             val sheetEntry = entry(zip, target) ?: continue
+            // Web addresses a sheet's links point at live in a side file next to the sheet;
+            // links to another tab of the workbook carry the tab name themselves.
+            val external = readSheetRelationships(zip, target)
             sheets.add(
-                Sheet(sheetName, readWorksheet(zip, sheetEntry, shared, styles, date1904))
+                readWorksheet(sheetName, zip, sheetEntry, shared, styles, date1904, external)
             )
         }
         Workbook(fileName, sheets)
     }
 
     private fun readWorksheet(
+        sheetName: String,
         zip: ZipFile,
         sheetEntry: ZipEntry,
         shared: List<String>,
         styles: List<String>,
-        date1904: Boolean
-    ): List<List<String>> {
+        date1904: Boolean,
+        external: Map<String, String>
+    ): Sheet {
         val rows = ArrayList<List<String>>()
+        val links = HashMap<CellKey, CellLink>()
         parse(zip, sheetEntry) { parser ->
             var row = ArrayList<String>()
             var column = 0
@@ -141,6 +150,19 @@ object SpreadsheetReader {
                         }
                         "v" -> inValue = true
                         "is" -> inInlineString = true
+                        // A cell that opens another tab (or a web address). Excel writes these
+                        // after the sheet's data, one per linked cell.
+                        "hyperlink" -> {
+                            val key = parser.getAttributeValue(null, "ref")?.let { cellRef(it) }
+                            if (key != null) {
+                                val link = hyperlink(
+                                    sheetName,
+                                    parser.getAttributeValue(null, "location"),
+                                    parser.getAttributeValue(null, "r:id")?.let { external[it] }
+                                )
+                                if (link != null) links[key] = link
+                            }
+                        }
                     }
                     XmlPullParser.TEXT -> {
                         if (inValue) value = (value ?: "") + parser.text
@@ -168,7 +190,88 @@ object SpreadsheetReader {
         // Excel often carries formatted-but-empty rows past the data; those are not part of it.
         var end = rows.size
         while (end > 0 && rows[end - 1].isEmpty()) end--
-        return if (end == rows.size) rows else rows.subList(0, end).toList()
+        val kept = if (end == rows.size) rows else rows.subList(0, end).toList()
+        return Sheet(sheetName, kept, links)
+    }
+
+    /**
+     * One <hyperlink> element: another tab ("'Wi-Fi standards'!A1"), a web address, or an address
+     * that only exists in the sheet's relationships file (which is how Excel stores links to the web).
+     */
+    private fun hyperlink(
+        currentSheet: String,
+        location: String?,
+        externalTarget: String?
+    ): CellLink? {
+        val target = location?.trim().orEmpty()
+        if (target.startsWith("http://", true) ||
+            target.startsWith("https://", true) ||
+            target.startsWith("mailto:", true)
+        ) {
+            return CellLink.UrlLink(target)
+        }
+        if (target.isNotEmpty()) return sheetLink(currentSheet, target)
+        if (externalTarget != null) return CellLink.UrlLink(externalTarget)
+        return null
+    }
+
+    /** "'Sheet name'!B7", "#B7" or "Sheet name!B7" -> the tab, and the cell when it names one. */
+    private fun sheetLink(currentSheet: String, location: String): CellLink? {
+        val text = location.removePrefix("#").trim()
+        if (text.isEmpty()) return null
+        val bang = text.lastIndexOf('!')
+        if (bang < 0) {
+            // A bare cell reference means this sheet. Anything else is a defined name we can't follow.
+            val cell = cellRef(text) ?: return null
+            return CellLink.SheetLink(currentSheet, cell.row, cell.column)
+        }
+        val name = unquoteSheet(text.substring(0, bang))
+        if (name.isEmpty()) return null
+        val cell = cellRef(text.substring(bang + 1))
+        return CellLink.SheetLink(name, cell?.row, cell?.column)
+    }
+
+    private fun unquoteSheet(name: String): String {
+        val trimmed = name.trim()
+        return if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+            trimmed.substring(1, trimmed.length - 1).replace("''", "'")
+        } else {
+            trimmed
+        }
+    }
+
+    /** "B7" -> row 6, column 1: zero-based, the same way the viewer counts its rows. */
+    private fun cellRef(reference: String): CellKey? {
+        val match = CELL_REF.matchEntire(reference.trim()) ?: return null
+        val row = match.groupValues[2].toIntOrNull() ?: return null
+        if (row < 1) return null
+        return CellKey(row - 1, columnIndex(match.groupValues[1]))
+    }
+
+    /** A sheet's side file lists the web addresses its hyperlinks point at. */
+    private fun readSheetRelationships(zip: ZipFile, sheetPart: String): Map<String, String> {
+        val folder = sheetPart.substringBeforeLast('/', missingDelimiterValue = "")
+        val fileName = sheetPart.substringAfterLast('/')
+        val path = if (folder.isEmpty()) "_rels/$fileName.rels" else "$folder/_rels/$fileName.rels"
+        val relsEntry = entry(zip, path) ?: return emptyMap()
+        val map = HashMap<String, String>()
+        parse(zip, relsEntry) { parser ->
+            while (true) {
+                val event = parser.next()
+                if (event == XmlPullParser.END_DOCUMENT) break
+                if (event == XmlPullParser.START_TAG && parser.name == "Relationship") {
+                    val id = parser.getAttributeValue(null, "Id")
+                    val target = parser.getAttributeValue(null, "Target")
+                    val mode = parser.getAttributeValue(null, "TargetMode")
+                    if (id != null && target != null && mode != null &&
+                        mode.equals("External", ignoreCase = true)
+                    ) {
+                        map[id] = target
+                    }
+                }
+            }
+        }
+        return map
     }
 
     private fun cellText(

@@ -15,9 +15,20 @@ data class ReleaseNote(
 object Changelog {
 
     /** The version this build reports. Must match versionName in app/build.gradle. */
-    const val APP_VERSION = "0.5"
+    const val APP_VERSION = "0.6"
 
     val notes: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.6",
+            date = "December 6, 2026 · 12:45 PM EST",
+            title = "The summary tab takes you places",
+            items = listOf(
+                "Cells that link to another tab are links now: underlined, in the link colour, and tapping one opens that tab instead of the cell's text popup.",
+                "A link that names a cell, like 'Wi-Fi standards'!A1, also scrolls straight to that row, so a summary page of a workbook with many tabs is one tap per tab.",
+                "Links to a web address open in your browser. Excel keeps those addresses in a side file next to the sheet, and that file is read now too.",
+                "A link to a tab this file doesn't have says so, rather than doing nothing at all."
+            )
+        ),
         ReleaseNote(
             version = "0.5",
             date = "December 5, 2026 · 6:50 PM EST",

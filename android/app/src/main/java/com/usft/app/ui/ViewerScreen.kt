@@ -3,6 +3,9 @@ package com.usft.app.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,7 +24,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,8 +36,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +51,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,9 +62,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.usft.app.data.CellKey
+import com.usft.app.data.CellLink
 import com.usft.app.data.Workbook
 
 private val RowNumberWidth = 44.dp
@@ -76,16 +83,65 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit, onSettings: () -> Unit)
     var searching by remember(workbook) { mutableStateOf(false) }
     var sheetMenuOpen by remember { mutableStateOf(false) }
     var picked by remember(workbook) { mutableStateOf<Cell?>(null) }
+    /** The row a link asked for, until the sheet has scrolled to it. */
+    var jumpTo by remember(workbook) { mutableStateOf<Int?>(null) }
+
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
 
     val safeIndex = sheetIndex.coerceIn(0, workbook.sheets.lastIndex)
     val sheet = workbook.sheets[safeIndex]
     val rows = remember(sheet, query) {
         val needle = query.trim()
-        if (needle.isEmpty()) sheet.rows
-        else sheet.rows.filter { row -> row.any { it.contains(needle, ignoreCase = true) } }
+        sheet.rows.withIndex()
+            .filter { entry ->
+                needle.isEmpty() || entry.value.any { it.contains(needle, ignoreCase = true) }
+            }
+            .map { SheetRow(it.index, it.value) }
     }
     val columns = remember(rows) {
-        (rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+        (rows.maxOfOrNull { it.cells.size } ?: 0).coerceAtLeast(1)
+    }
+
+    // A link is the file's own way of moving around it, so a linked cell does what Excel does:
+    // tapping it opens the tab it points at instead of showing the cell's text.
+    val follow: (CellLink) -> Unit = { link ->
+        when (link) {
+            is CellLink.SheetLink -> {
+                val target = workbook.sheets.indexOfFirst {
+                    it.name.equals(link.sheet, ignoreCase = true)
+                }
+                if (target < 0) {
+                    Toast.makeText(
+                        context,
+                        "This file has no sheet called \"${link.sheet}\"",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    sheetIndex = target
+                    query = ""
+                    searching = false
+                    jumpTo = link.row
+                }
+            }
+            is CellLink.UrlLink -> {
+                val opened = runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
+                }.isSuccess
+                if (!opened) {
+                    Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(sheet, rows, jumpTo) {
+        val target = jumpTo
+        if (target != null) {
+            val position = rows.indexOfFirst { it.index == target }
+            if (position >= 0) listState.animateScrollToItem(position)
+            jumpTo = null
+        }
     }
 
     Scaffold(
@@ -192,7 +248,14 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit, onSettings: () -> Unit)
                     else "Nothing matches \"$query\"."
                 )
             } else {
-                SheetGrid(rows = rows, columns = columns) { cell -> picked = cell }
+                SheetGrid(
+                    rows = rows,
+                    columns = columns,
+                    links = sheet.links,
+                    listState = listState,
+                    onCell = { cell -> picked = cell },
+                    onLink = follow
+                )
             }
         }
     }
@@ -202,10 +265,20 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit, onSettings: () -> Unit)
     }
 }
 
+/** One row of the sheet with the number the sheet itself gives it. */
+private data class SheetRow(val index: Int, val cells: List<String>)
+
 private data class Cell(val label: String, val text: String)
 
 @Composable
-private fun SheetGrid(rows: List<List<String>>, columns: Int, onCell: (Cell) -> Unit) {
+private fun SheetGrid(
+    rows: List<SheetRow>,
+    columns: Int,
+    links: Map<CellKey, CellLink>,
+    listState: LazyListState,
+    onCell: (Cell) -> Unit,
+    onLink: (CellLink) -> Unit
+) {
     // One scroll state for the header and every row keeps the columns lined up as they move.
     val horizontal = rememberScrollState()
 
@@ -256,15 +329,16 @@ private fun SheetGrid(rows: List<List<String>>, columns: Int, onCell: (Cell) -> 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 48.dp)
             ) {
-                itemsIndexed(rows) { index, row ->
+                itemsIndexed(rows) { _, sheetRow ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                if (index % 2 == 0) Color.Transparent
+                                if (sheetRow.index % 2 == 0) Color.Transparent
                                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
                             )
                     ) {
@@ -276,7 +350,7 @@ private fun SheetGrid(rows: List<List<String>>, columns: Int, onCell: (Cell) -> 
                             contentAlignment = Alignment.TopCenter
                         ) {
                             Text(
-                                "${index + 1}",
+                                "${sheetRow.index + 1}",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -284,12 +358,24 @@ private fun SheetGrid(rows: List<List<String>>, columns: Int, onCell: (Cell) -> 
                         }
                         Row(Modifier.horizontalScroll(horizontal)) {
                             repeat(columns) { column ->
-                                val value = row.getOrNull(column).orEmpty()
+                                val value = sheetRow.cells.getOrNull(column).orEmpty()
+                                val link = links[CellKey(sheetRow.index, column)]
                                 Box(
                                     modifier = Modifier
                                         .width(cellWidth)
                                         .heightIn(min = 40.dp)
-                                        .clickable { onCell(Cell("${columnName(column)}${index + 1}", value)) }
+                                        .clickable {
+                                            if (link != null) {
+                                                onLink(link)
+                                            } else {
+                                                onCell(
+                                                    Cell(
+                                                        "${columnName(column)}${sheetRow.index + 1}",
+                                                        value
+                                                    )
+                                                )
+                                            }
+                                        }
                                         .padding(horizontal = 9.dp, vertical = 8.dp)
                                 ) {
                                     Text(
@@ -298,7 +384,10 @@ private fun SheetGrid(rows: List<List<String>>, columns: Int, onCell: (Cell) -> 
                                         lineHeight = 17.sp,
                                         maxLines = 4,
                                         overflow = TextOverflow.Ellipsis,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = if (link != null) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        textDecoration = if (link != null) TextDecoration.Underline
+                                        else null
                                     )
                                 }
                                 VerticalDivider(
