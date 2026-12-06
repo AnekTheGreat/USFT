@@ -15,9 +15,21 @@ data class ReleaseNote(
 object Changelog {
 
     /** The version this build reports. Must match versionName in app/build.gradle. */
-    const val APP_VERSION = "0.6"
+    const val APP_VERSION = "0.7"
 
     val notes: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.7",
+            date = "December 6, 2026 · 5:10 PM EST",
+            title = "The counts get their bars",
+            items = listOf(
+                "The summary tab now draws Excel's data bars: a cell whose number Excel backs with a bar has that bar behind the number here too, in the rule's own colour, filling the same share of the cell.",
+                "Each bar is the cell's number measured against the smallest and largest numbers in the rule's range, which is how Excel measures it: the biggest count is a full bar, the smallest is a sliver.",
+                "Both ends of a bar's scale are honoured: a rule pinned to fixed numbers, a percentage of the range, or a percentile draws the lengths Excel draws.",
+                "A rule that names only a theme colour rather than a fixed one falls back to Excel's default data-bar blue.",
+                "Only numbers get a bar: a total row written as text, or a cell outside the rule's range, is left as it was."
+            )
+        ),
         ReleaseNote(
             version = "0.6",
             date = "December 6, 2026 · 12:45 PM EST",

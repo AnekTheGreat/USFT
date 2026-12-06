@@ -17,11 +17,19 @@ sealed class CellLink {
     data class UrlLink(val url: String) : CellLink()
 }
 
+/**
+ * A bar Excel draws behind a cell's number (a data bar), and how much of the cell's width it
+ * fills: 0 is the shortest bar the rule allows, 1 the longest.
+ */
+data class DataBar(val fraction: Float, val color: Long)
+
 data class Sheet(
     val name: String,
     val rows: List<List<String>>,
     /** Linked cells, keyed by where they sit in the sheet. */
-    val links: Map<CellKey, CellLink> = emptyMap()
+    val links: Map<CellKey, CellLink> = emptyMap(),
+    /** Cells with a data bar, keyed by where they sit in the sheet. */
+    val dataBars: Map<CellKey, DataBar> = emptyMap()
 )
 
 data class Workbook(val fileName: String, val sheets: List<Sheet>)

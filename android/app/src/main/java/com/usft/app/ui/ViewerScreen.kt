@@ -59,6 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.usft.app.data.CellKey
 import com.usft.app.data.CellLink
+import com.usft.app.data.DataBar
 import com.usft.app.data.Workbook
 
 private val RowNumberWidth = 44.dp
@@ -252,6 +256,7 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit, onSettings: () -> Unit)
                     rows = rows,
                     columns = columns,
                     links = sheet.links,
+                    bars = sheet.dataBars,
                     listState = listState,
                     onCell = { cell -> picked = cell },
                     onLink = follow
@@ -275,6 +280,7 @@ private fun SheetGrid(
     rows: List<SheetRow>,
     columns: Int,
     links: Map<CellKey, CellLink>,
+    bars: Map<CellKey, DataBar>,
     listState: LazyListState,
     onCell: (Cell) -> Unit,
     onLink: (CellLink) -> Unit
@@ -359,11 +365,35 @@ private fun SheetGrid(
                         Row(Modifier.horizontalScroll(horizontal)) {
                             repeat(columns) { column ->
                                 val value = sheetRow.cells.getOrNull(column).orEmpty()
-                                val link = links[CellKey(sheetRow.index, column)]
+                                val key = CellKey(sheetRow.index, column)
+                                val link = links[key]
+                                val bar = bars[key]
                                 Box(
                                     modifier = Modifier
                                         .width(cellWidth)
                                         .heightIn(min = 40.dp)
+                                        // The bar sits behind the number, as it does in Excel:
+                                        // the cell's own share of the rule's range, in the
+                                        // rule's colour, fading the way Excel's gradient does.
+                                        .then(
+                                            if (bar != null) Modifier.drawBehind {
+                                                val fill = size.width * bar.fraction
+                                                if (fill > 0f) {
+                                                    val tint = Color(bar.color)
+                                                    drawRect(
+                                                        brush = Brush.horizontalGradient(
+                                                            colors = listOf(
+                                                                tint.copy(alpha = 0.95f),
+                                                                tint.copy(alpha = 0.55f)
+                                                            ),
+                                                            startX = 0f,
+                                                            endX = fill
+                                                        ),
+                                                        size = Size(fill, size.height)
+                                                    )
+                                                }
+                                            } else Modifier
+                                        )
                                         .clickable {
                                             if (link != null) {
                                                 onLink(link)

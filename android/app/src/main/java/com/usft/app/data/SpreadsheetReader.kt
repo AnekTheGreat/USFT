@@ -34,6 +34,27 @@ object SpreadsheetReader {
     /** A cell reference as links write it: "B7", "$B$7", "AA12". */
     private val CELL_REF = Regex("^\\$?([A-Za-z]{1,3})\\$?([0-9]{1,7})$")
 
+    /** Excel's own blue, for a data bar whose colour is a theme colour we cannot resolve here. */
+    private const val DEFAULT_BAR_COLOR = 0xFF638EC6
+
+    /** One end of a data bar's scale: min, max, num 0, percent 50, percentile 90, ... */
+    private data class BarLimit(val type: String?, val value: Double?)
+
+    /** A dataBar rule while its XML is being read. */
+    private class DataBarDraft(private val range: String) {
+        var low: BarLimit? = null
+        var high: BarLimit? = null
+        var color: Long = DEFAULT_BAR_COLOR
+        fun toRule() = DataBarRule(range, low, high, color)
+    }
+
+    private data class DataBarRule(
+        val range: String,
+        val low: BarLimit?,
+        val high: BarLimit?,
+        val color: Long
+    )
+
     /** The built-in number formats a cell style can point at by id instead of spelling out. */
     private val BUILTIN_FORMATS: Map<Int, String> = mapOf(
         0 to "General", 1 to "0", 2 to "0.00", 3 to "#,##0", 4 to "#,##0.00",
@@ -112,6 +133,10 @@ object SpreadsheetReader {
     ): Sheet {
         val rows = ArrayList<List<String>>()
         val links = HashMap<CellKey, CellLink>()
+        // The numbers themselves, beside the formatted text: a data bar is drawn from the value,
+        // never from the string the cell shows.
+        val numbers = HashMap<CellKey, Double>()
+        val barRules = ArrayList<DataBarRule>()
         parse(zip, sheetEntry) { parser ->
             var row = ArrayList<String>()
             var column = 0
@@ -121,6 +146,12 @@ object SpreadsheetReader {
             var inValue = false
             var inInlineString = false
             var inline = StringBuilder()
+            // Where the cell being read sits, so its raw number can be filed under it.
+            var cellRow = 0
+            var cellNumber = false
+            // <conditionalFormatting sqref="D2:D28"><cfRule type="dataBar"><dataBar>...
+            var barRange: String? = null
+            var draft: DataBarDraft? = null
 
             while (rows.size < MAX_ROWS) {
                 val event = parser.next()
@@ -147,6 +178,31 @@ object SpreadsheetReader {
                             style = parser.getAttributeValue(null, "s")?.toIntOrNull() ?: 0
                             value = null
                             inline = StringBuilder()
+                            cellRow = rows.size
+                            cellNumber = type == null || type == "n"
+                        }
+                        // Data bars. Excel writes these rules after the sheet's data; both the
+                        // range a rule covers and the two ends of its scale are read here, and
+                        // the bars are worked out once the whole sheet is in.
+                        "conditionalFormatting" ->
+                            barRange = parser.getAttributeValue(null, "sqref")
+                        "cfRule" -> {
+                            if (parser.getAttributeValue(null, "type") == "dataBar" &&
+                                barRange != null
+                            ) {
+                                draft = DataBarDraft(barRange.orEmpty())
+                            }
+                        }
+                        "cfvo" -> draft?.let { bar ->
+                            val limit = BarLimit(
+                                parser.getAttributeValue(null, "type"),
+                                parser.getAttributeValue(null, "val")?.toDoubleOrNull()
+                            )
+                            if (bar.low == null) bar.low = limit
+                            else if (bar.high == null) bar.high = limit
+                        }
+                        "color" -> draft?.let { bar ->
+                            parser.getAttributeValue(null, "rgb")?.let { bar.color = argb(it) }
                         }
                         "v" -> inValue = true
                         "is" -> inInlineString = true
@@ -179,10 +235,22 @@ object SpreadsheetReader {
                                 while (row.size < column) row.add("")
                                 if (row.size == column) row.add(text.take(MAX_CHARS))
                                 else row[column] = text.take(MAX_CHARS)
+                                if (cellNumber) {
+                                    value?.trim()?.toDoubleOrNull()
+                                        ?.let { numbers[CellKey(cellRow, column)] = it }
+                                }
                             }
                             column++
                         }
                         "row" -> rows.add(trimRow(row))
+                        "cfRule" -> {
+                            draft?.let { barRules.add(it.toRule()) }
+                            draft = null
+                        }
+                        "conditionalFormatting" -> {
+                            barRange = null
+                            draft = null
+                        }
                     }
                 }
             }
@@ -191,7 +259,99 @@ object SpreadsheetReader {
         var end = rows.size
         while (end > 0 && rows[end - 1].isEmpty()) end--
         val kept = if (end == rows.size) rows else rows.subList(0, end).toList()
-        return Sheet(sheetName, kept, links)
+        return Sheet(sheetName, kept, links, dataBars(numbers, barRules))
+    }
+
+    /**
+     * Turns the sheet's dataBar rules into one bar per cell: the share of the rule's range that
+     * the cell's own number fills, which is exactly what Excel draws. A cell outside every
+     * rule's range, or one holding text rather than a number, gets no bar.
+     */
+    private fun dataBars(
+        numbers: Map<CellKey, Double>,
+        rules: List<DataBarRule>
+    ): Map<CellKey, DataBar> {
+        if (rules.isEmpty() || numbers.isEmpty()) return emptyMap()
+        val bars = HashMap<CellKey, DataBar>()
+        for (rule in rules) {
+            val covered = rangeCells(rule.range).filter { numbers.containsKey(it) }
+            if (covered.isEmpty()) continue
+            val values = covered.mapNotNull { numbers[it] }
+            val autoLow = values.min()
+            val autoHigh = values.max()
+            val low = limitValue(rule.low, values, autoLow, autoHigh, autoLow)
+            val high = limitValue(rule.high, values, autoLow, autoHigh, autoHigh)
+            val span = high - low
+            for (key in covered) {
+                val value = numbers[key] ?: continue
+                val fraction =
+                    if (span > 0.0) ((value - low) / span).toFloat().coerceIn(0f, 1f) else 0f
+                bars[key] = DataBar(fraction, rule.color)
+            }
+        }
+        return bars
+    }
+
+    /** The cells a sqref covers: "D2:D28", "D2:D28 H2:H28", "Sheet1!D2", ... */
+    private fun rangeCells(sqref: String): List<CellKey> {
+        val cells = ArrayList<CellKey>()
+        for (part in sqref.split(Regex("\\s+")).filter { it.isNotBlank() }) {
+            val text = part.substringAfterLast('!')
+            val ends = text.split(':')
+            val from = cellRef(ends[0]) ?: continue
+            val to = if (ends.size > 1) cellRef(ends[1]) ?: from else from
+            val top = minOf(from.row, to.row)
+            val bottom = maxOf(from.row, to.row)
+            val left = minOf(from.column, to.column)
+            val right = maxOf(from.column, to.column)
+            // A runaway range (a whole column, say) is not something a bar is drawn across.
+            if ((bottom - top + 1).toLong() * (right - left + 1) > 400_000L) continue
+            for (row in top..bottom) for (column in left..right) cells.add(CellKey(row, column))
+        }
+        return cells
+    }
+
+    /** Where one end of a bar's scale sits, in the sheet's own numbers. */
+    private fun limitValue(
+        limit: BarLimit?,
+        values: List<Double>,
+        autoLow: Double,
+        autoHigh: Double,
+        fallback: Double
+    ): Double {
+        val value = limit?.value
+        return when (limit?.type?.lowercase()) {
+            null, "min", "automin" -> autoLow
+            "max", "automax" -> autoHigh
+            "num" -> value ?: fallback
+            "percent" -> autoLow + (autoHigh - autoLow) * ((value ?: 0.0) / 100.0)
+            "percentile" -> percentile(values, value ?: 0.0)
+            // A formula end cannot be evaluated here; the data's own ends are what an automatic
+            // scale would use anyway, so the bar still reads the way the sheet is shaped.
+            else -> fallback
+        }
+    }
+
+    /** The value at [percent] (0-100) of the numbers, interpolated the way Excel does. */
+    private fun percentile(values: List<Double>, percent: Double): Double {
+        if (values.isEmpty()) return 0.0
+        val sorted = values.sorted()
+        val position = (percent.coerceIn(0.0, 100.0) / 100.0) * (sorted.size - 1)
+        val below = position.toInt().coerceIn(0, sorted.lastIndex)
+        val above = (below + 1).coerceAtMost(sorted.lastIndex)
+        val weight = position - below
+        return sorted[below] + (sorted[above] - sorted[below]) * weight
+    }
+
+    /** "FF638EC6" or "638EC6" -> the ARGB colour Compose draws. */
+    private fun argb(text: String): Long {
+        val hex = text.trim().removePrefix("#")
+        val value = hex.toLongOrNull(16) ?: return DEFAULT_BAR_COLOR
+        return when (hex.length) {
+            8 -> value
+            6 -> 0xFF000000L or value
+            else -> DEFAULT_BAR_COLOR
+        }
     }
 
     /**
