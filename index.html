@@ -4,7 +4,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#5146ff">
 <title>USFT</title>
-<link rel="manifest" href="manifest.webmanifest">
+<!-- usft-page: this is the screen USFT draws. An over-the-air copy must carry this word and a
+     USFT_PAGE of its own, or the shell refuses it and keeps the copy it shipped with. -->
+<meta name="usft-page" content="1.0">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
 <style>
@@ -82,9 +84,6 @@ th:first-child{z-index:3}
 #sl button{display:block;width:100%;text-align:left;padding:14px;border-radius:12px}
 #sl button.cur{background:rgba(81,70,255,.12);color:var(--acc);font-weight:700}
 .empty{padding:60px 24px;text-align:center;color:var(--mute)}
-#upd{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);max-width:536px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:18px;padding:12px 12px 12px 16px;display:none;align-items:center;gap:10px;z-index:30;box-shadow:0 12px 36px rgba(0,0,0,.35)}
-#upd.on{display:flex}#upd span{flex:1;font-weight:600}
-#upd button{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;padding:10px 16px;border-radius:12px;font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 110px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;max-width:88%;z-index:40;display:none;font-weight:600}
 #toast.on{display:block}
 #busy{position:fixed;inset:0;background:rgba(10,8,40,.55);display:none;place-items:center;z-index:50;color:#fff;font-weight:700}
@@ -109,16 +108,17 @@ th:first-child{z-index:3}
  <nav class="dk"><button id="bs"></button><button id="bq"></button><button id="bv"></button></nav>
 </section>
 <div id="sh"><div><input id="sq" placeholder="Find a sheet" aria-label="Find a sheet"><div id="sl"></div></div></div>
-<div id="upd"><span>A new version of USFT is ready</span><button id="ub">Update</button></div>
 <div id="toast"></div><div id="busy">Opening…</div>
 <input type="file" id="fi" accept=".xlsx,.xlsm,.xls,.ods,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden>
-<script src="xlsx.mini.min.js"></script>
+<!--SHEETJS--><script src="xlsx.mini.min.js"></script>
 <script>
-const VERSION='1.0',$=s=>document.querySelector(s),M=$('#m');
+const USFT_PAGE='1.0',$=s=>document.querySelector(s),M=$('#m');
+/* The Android shell. Absent when the page is opened in a browser, where everything below still works. */
+const Native=window.Usft||null;
 const I=p=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const IC={back:'<path d="M15 18l-6-6 6-6"/>',layers:'<path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',rows:'<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',plus:'<path d="M12 5v14M5 12h14"/>',refresh:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>',logo:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M4 15h16M10 4v16"/>'};
 $('#lg').innerHTML=I(IC.logo);$('#ic1').innerHTML=I(IC.plus).replace('22','28').replace('22','28');
-$('#bk').innerHTML=I(IC.back);$('#ver').textContent='USFT v'+VERSION;$('#cu').innerHTML=I(IC.refresh).replace(/22/g,'16')+'Check for updates';
+$('#bk').innerHTML=I(IC.back);$('#ver').textContent='USFT v'+USFT_PAGE;$('#cu').innerHTML=I(IC.refresh).replace(/22/g,'16')+'Check for updates';
 let wb,names=[],cur='',mode='cards',q='',sc=-1,sd=1,stack=[],cache={},open=new Set(),curId=null;
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const hl=s=>{s=esc(s);if(!q)return s;return s.replace(new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'),'<mark>$1</mark>')};
@@ -135,10 +135,29 @@ const getIdx=async()=>(await dbGet('idx'))||[];
 /* parsing */
 const dec=t=>t.replace(/&#(\d+);/g,(m,n)=>String.fromCodePoint(+n)).replace(/&amp;/g,'&');
 const blank=t=>!t||t==='—'||t==='NaN'||t==='-';
+/* Excel keeps links in two places: the sheet's <hyperlink> table (SheetJS reads that as x.l) and
+   =HYPERLINK("address") formulas, which only exist as text. Both become the same link here, so a
+   summary tab whose links are formulas is as tappable as one that used the Insert Hyperlink box. */
+const unquoteSheet=s=>{const t=s.trim(),inner=t.length>=2&&t.startsWith("'")&&t.endsWith("'")?t.slice(1,-1):t;return inner.replace(/''/g,"'")};
+const CELL_REF=/^\$?([A-Za-z]{1,3})\$?([0-9]+)$/;
+function formulaAddress(f){
+ const m=f&&f.replace(/^=/,'').match(/^\s*HYPERLINK\s*\(\s*"((?:[^"]|"")*)"(?:\s*,\s*"(?:[^"]|"")*")?\s*\)\s*$/i);
+ return m?m[1].replace(/""/g,'"').trim():'';
+}
+function linkOf(x,sheet){
+ const a=(x.l?dec(x.l.location||x.l.Target||''):formulaAddress(x.f)).trim();
+ if(!a)return '';
+ if(/^(https?:\/\/|mailto:|tel:)/i.test(a))return a;
+ if(/^www\./i.test(a))return 'https://'+a;
+ const t=a.replace(/^#/,'').replace(/!$/,'');
+ if(!t.includes('!'))return CELL_REF.test(t)?`'${sheet.replace(/'/g,"''")}'!${t}`:'';
+ const b=t.lastIndexOf('!'),n=unquoteSheet(t.slice(0,b));
+ return n?`'${n.replace(/'/g,"''")}'!${t.slice(b+1)}`:'';
+}
 function parse(n){
  if(cache[n])return cache[n];
  const ws=wb.Sheets[n],rg=XLSX.utils.decode_range(ws['!ref']||'A1'),rows=[];
- for(let r=rg.s.r;r<=rg.e.r;r++){const row=[];for(let c=rg.s.c;c<=rg.e.c;c++){const x=ws[XLSX.utils.encode_cell({r,c})];row.push(x?{t:String(x.w??x.v??'').trim(),l:x.l&&dec(x.l.location||x.l.Target||'')}:{t:''})}rows.push(row)}
+   for(let r=rg.s.r;r<=rg.e.r;r++){const row=[];for(let c=rg.s.c;c<=rg.e.c;c++){const x=ws[XLSX.utils.encode_cell({r,c})];row.push(x?{t:String(x.w??x.v??'').trim(),l:linkOf(x,n)}:{t:''})}rows.push(row)}
  const cnt=r=>r.filter(x=>x.t).length,w=Math.max(0,...rows.map(cnt));
  const h=w>=3?rows.findIndex(r=>cnt(r)>=Math.max(2,w*.5)):-1;let o;
  if(h<0)o={text:rows.map(r=>r.map(x=>x.t).filter(Boolean).join('  ')).filter(Boolean)};
@@ -149,9 +168,9 @@ function parse(n){
  return cache[n]=o;
 }
 function cell(x){
- if(x.l){const m=x.l.match(/^#?'?(.+?)'?!/),s=m&&names.find(n=>n===m[1]);
+ if(x.l){const m=x.l.match(/^#?'?(.+?)'?!/),s=m&&names.find(n=>n===unquoteSheet(m[1]));
   if(s)return`<a class="lk" data-go="${esc(s)}">${hl(x.t)}</a>`;
-  if(/^https?:/.test(x.l))return`<a class="lk" href="${esc(x.l)}" target="_blank" rel="noopener">${hl(x.t)}</a>`}
+  if(/^(https?:|mailto:|tel:)/i.test(x.l))return`<a class="lk" href="${esc(x.l)}"${/^https?:/i.test(x.l)?' target="_blank" rel="noopener"':''}>${hl(x.t)}</a>`}
  return hl(x.t);
 }
 function dock(){$('#bs').innerHTML=I(IC.layers)+'Sheets';$('#bq').innerHTML=I(IC.search)+'Search';$('#bv').innerHTML=I(mode==='cards'?IC.grid:IC.rows)+(mode==='cards'?'Grid':'Cards');$('#bq').classList.toggle('on',$('#sbar').classList.contains('on'))}
@@ -178,15 +197,20 @@ function openBook(buf,id){
  let s=null;try{s=localStorage.getItem('usft.sheet.'+id)}catch(e){}
  $('#sbar').classList.remove('on');show('viewer');go(names.includes(s)?s:names[0],false);
 }
-async function pick(f){
- if(!f)return;busy(true);
- try{const b=await f.arrayBuffer();await new Promise(r=>setTimeout(r,30));
-  const id='f'+Date.now();openBook(b,id);
-  let idx=await getIdx();idx.unshift({id,name:f.name,size:f.size,t:Date.now(),n:names.length});
+async function openBytes(buf,name,size){
+ busy(true);
+ try{await new Promise(r=>setTimeout(r,30));
+  const id='f'+Date.now();openBook(buf,id);
+  let idx=await getIdx();idx.unshift({id,name,size:size||buf.byteLength||buf.length||0,t:Date.now(),n:names.length});
   for(const o of idx.slice(6))await dbDel('b'+o.id);idx=idx.slice(0,6);
-  await dbPut('b'+id,b).catch(()=>toast('Opened, but could not save it to Recent files (storage full?)'));await dbPut('idx',idx);}
+  await dbPut('b'+id,buf).catch(()=>toast('Opened, but could not save it to Recent files (storage full?)'));await dbPut('idx',idx);}
  catch(e){toast('Could not open that file: '+(e.message||e));show('home')}
- busy(false);$('#fi').value='';
+ busy(false);
+}
+async function pick(f){
+ if(!f)return;
+ try{const b=await f.arrayBuffer();await openBytes(b,f.name,f.size)}catch(e){toast('Could not read that file: '+(e.message||e))}
+ $('#fi').value='';
 }
 async function home(){
  show('home');const idx=await getIdx();
@@ -197,7 +221,7 @@ document.addEventListener('click',async e=>{
  const t=e.target,g=t.closest('[data-go]');
  if(g){e.preventDefault();$('#sh').classList.remove('on');go(g.dataset.go);return}
  if(t.closest('a[href]'))return;
- if(t.closest('#o1'))return $('#fi').click();
+ if(t.closest('#o1')){if(Native&&Native.pickFile){Native.pickFile();return}$('#fi').click();return}
  const f=t.closest('[data-f]');if(f){busy(true);try{const b=await dbGet('b'+f.dataset.f);if(!b)throw Error('File is no longer stored. Open it again.');await new Promise(r=>setTimeout(r,30));openBook(b,f.dataset.f)}catch(er){toast(er.message)}busy(false);return}
  const d=t.closest('[data-d]');if(d){await dbDel('b'+d.dataset.d);await dbPut('idx',(await getIdx()).filter(o=>o.id!==d.dataset.d));home();return}
  if(t.closest('#bk')){if(stack.length){cur=stack.pop();q='';$('#q').value='';render()}else home();return}
@@ -212,22 +236,34 @@ document.addEventListener('click',async e=>{
 $('#fi').onchange=e=>pick(e.target.files[0]);
 $('#q').oninput=e=>{q=e.target.value.trim();render()};$('#sq').oninput=sheets;
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();pick(e.dataTransfer.files[0])});
-/* over-the-air updates: a new sw.js is detected, downloaded in the background, then applied when you tap Update */
-let reg,applying=false;
-const showUpd=()=>$('#upd').classList.add('on');
-async function checkUpd(manual){
- if(!reg){if(manual)toast('Updates work once USFT is opened from its web address');return}
- try{await reg.update()}catch(e){if(manual)toast('Could not reach the update server. Check your connection.');return}
- await new Promise(r=>setTimeout(r,900));
- if(reg.waiting)showUpd();else if(manual)toast('You have the latest version (v'+VERSION+')');
+/* Updates: on the phone the shell fetches a newer copy of this page from the app's releases and
+   swaps it in place - no APK, no installer, no service worker. A browser copy just reloads. */
+function checkUpd(){
+ if(Native&&Native.checkUpdates){Native.checkUpdates();return}
+ toast('Reload this page for the newest version (v'+USFT_PAGE+')');
 }
-$('#ub').onclick=()=>{applying=true;if(reg&&reg.waiting)reg.waiting.postMessage('skip');else location.reload()};
-if('serviceWorker'in navigator&&/^https?:/.test(location.protocol)){
- navigator.serviceWorker.addEventListener('controllerchange',()=>{if(applying)location.reload()});
- navigator.serviceWorker.register('sw.js').then(r=>{reg=r;if(r.waiting&&navigator.serviceWorker.controller)showUpd();
-  r.addEventListener('updatefound',()=>{const w=r.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)showUpd()})});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})}).catch(()=>{});
-}
-home();
+/* The phone's back button asks this first, and only leaves the app from the home screen. */
+window.usftBack=function(){
+ if($('#sh').classList.contains('on')){$('#sh').classList.remove('on');return true}
+ if($('#sbar').classList.contains('on')){$('#sbar').classList.remove('on');q='';$('#q').value='';render();dock();return true}
+ if(!$('#viewer').classList.contains('on'))return false;
+ if(stack.length){cur=stack.pop();q='';$('#q').value='';render();return true}
+ home();return true;
+};
+window.usftToast=function(m){toast(m)};
+window.usftResume=function(){if($('#home').classList.contains('on'))home()};
+/* A file another app handed to USFT. The shell pushes it in pieces so a big workbook is not one
+   long string over the bridge. */
+let incoming=null;
+window.usftStart=function(name){incoming={name,parts:[]}};
+window.usftChunk=function(b64){if(incoming)incoming.parts.push(b64)};
+window.usftEnd=function(){
+ if(!incoming)return;const f=incoming;incoming=null;
+ try{const bin=atob(f.parts.join('')),u=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  openBytes(u.buffer,f.name||'Spreadsheet')}
+ catch(e){toast('Could not open that file: '+(e.message||e))}
+};
+home().then(()=>{if(Native&&Native.ready)try{Native.ready()}catch(e){}});
 </script>
 </body></html>

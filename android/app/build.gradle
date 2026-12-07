@@ -13,6 +13,34 @@ if (keystorePropsFile.exists()) {
 }
 def hasKeystore = keystoreProps.getProperty('storeFile') != null
 
+// The screen USFT draws. It is one file: the page (index.html) with SheetJS folded into it, so an
+// over-the-air copy is a single download and the shell only ever has one file to keep or throw
+// away. The page is built here rather than committed, so the repository has one source for it.
+def webPage = rootProject.file('../index.html')
+def sheetJs = rootProject.file('../xlsx.mini.min.js')
+def pageOut = file("$buildDir/generated/usftPage")
+def pageMarker = '<!--SHEETJS--><script src="xlsx.mini.min.js"></script>'
+
+def buildPage = tasks.register('buildUsftPage') {
+    description = 'Folds the bundled SheetJS into index.html to make the single-file page'
+    inputs.files(webPage, sheetJs)
+    outputs.dir(pageOut)
+    doLast {
+        def page = webPage.getText('UTF-8')
+        if (!page.contains(pageMarker)) {
+            throw new GradleException("index.html lost its SheetJS marker, so the page would open with no spreadsheet reader")
+        }
+        if (!page.contains('usft-page')) {
+            throw new GradleException('index.html lost its usft-page marker, so the shell would refuse every update')
+        }
+        def script = '<script>\n' + sheetJs.getText('UTF-8') + '\n</script>'
+        pageOut.mkdirs()
+        new File(pageOut, 'index.html').setText(page.replace(pageMarker, script), 'UTF-8')
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn(buildPage) }
+
 android {
     namespace 'com.usft.app'
     compileSdk 34
@@ -21,8 +49,8 @@ android {
         applicationId 'com.usft.app'
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName '0.8'
+        versionCode 10
+        versionName '1.0'
     }
 
     signingConfigs {
@@ -54,11 +82,13 @@ android {
     }
 
     buildFeatures {
-        compose true
+        buildConfig true
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion '1.5.14'
+    sourceSets {
+        main {
+            assets.srcDir pageOut
+        }
     }
 
     packaging {
@@ -68,13 +98,8 @@ android {
 
 dependencies {
     implementation 'androidx.core:core-ktx:1.13.1'
-    implementation 'androidx.activity:activity-compose:1.9.0'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0'
-    implementation platform('androidx.compose:compose-bom:2024.06.00')
-    implementation 'androidx.compose.ui:ui'
-    implementation 'androidx.compose.ui:ui-tooling-preview'
-    implementation 'androidx.compose.foundation:foundation'
-    implementation 'androidx.compose.material3:material3'
-    debugImplementation 'androidx.compose.ui:ui-tooling'
+    implementation 'androidx.activity:activity-ktx:1.9.0'
+    // WebViewAssetLoader serves the page from a real https origin, so the page's own storage
+    // (recent files, the last sheet read) behaves the way it does in a browser.
+    implementation 'androidx.webkit:webkit:1.8.0'
 }

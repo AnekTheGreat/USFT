@@ -55,8 +55,66 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon assembleRelease bundleRelease
 
-      - name: Name the APK for the release
-        run: cp android/app/build/outputs/apk/release/app-release.apk "USFT-${{ steps.version.outputs.name }}.apk"
+      - name: Name the APK and read the page version
+        id: page
+        run: |
+          set -euo pipefail
+          cp android/app/build/outputs/apk/release/app-release.apk \
+            "USFT-${{ steps.version.outputs.name }}.apk"
+          PAGE=android/app/build/generated/usftPage/index.html
+          test -f "$PAGE" || { echo "::error::the page was not built into the APK"; exit 1; }
+          VER=$(python3 - "$PAGE" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          if "usft-page" not in text:
+              sys.exit("the page lost its usft-page marker, so the shell would refuse it")
+          m = re.search(r"USFT_PAGE\s*=\s*['\"]([0-9][^'\"]*)['\"]", text)
+          if not m:
+              sys.exit("the page names no USFT_PAGE")
+          print(m.group(1))
+          PY
+          )
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          cp "$PAGE" page.html
+          echo "Page $VER"
+
+      - name: Write the update manifest
+        env:
+          APP_VERSION: ${{ steps.version.outputs.name }}
+          PAGE_VERSION: ${{ steps.page.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re
+
+          version = os.environ["APP_VERSION"]
+          page_version = os.environ["PAGE_VERSION"]
+          apk = f"USFT-{version}.apk"
+
+          notes = []
+          path = f"release-notes/{version}.md"
+          if os.path.exists(path):
+              for line in open(path, encoding="utf-8"):
+                  line = line.strip().lstrip("-*#").strip()
+                  if not line:
+                      continue
+                  line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
+                  line = re.sub(r"[`*]", "", line)
+                  notes.append(line)
+
+          manifest = {
+              "version": version,
+              "apk": apk,
+              "size": os.path.getsize(apk),
+              "notes": notes[:12],
+              "page": "page.html",
+              "page_version": page_version,
+              "page_url": f"https://github.com/AnekTheGreat/USFT/releases/download/v{version}/page.html",
+          }
+          with open("updates.json", "w", encoding="utf-8") as out:
+              out.write(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+          print(json.dumps(manifest, ensure_ascii=False))
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -84,17 +142,20 @@ jobs:
           if [ -f "$NOTE" ]; then
             cp "$NOTE" build-notes/body.md
           else
-            printf 'USFT v%s\n\nUpdate from inside the app: Settings → Updates → Check for updates.\n' \
+            printf 'USFT v%s\n\nUpdates arrive in the app itself: a new screen is fetched over the air.\n' \
               "${{ steps.version.outputs.name }}" > build-notes/body.md
           fi
 
-      - name: Publish the APK as a GitHub release
+      - name: Publish the APK, the page and its manifest
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
           name: USFT v${{ steps.version.outputs.name }}
           body_path: build-notes/body.md
-          files: USFT-${{ steps.version.outputs.name }}.apk
+          files: |
+            USFT-${{ steps.version.outputs.name }}.apk
+            page.html
+            updates.json
           fail_on_unmatched_files: true
           make_latest: true

@@ -1,159 +1,181 @@
 package com.usft.app.data
 
-import android.app.DownloadManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Environment
+import android.util.Log
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A newer build published on GitHub Releases. */
-data class UpdateInfo(
+/**
+ * One published release: the app's version, what changed, and - when the release publishes one -
+ * the page the app's screen is fetched from, and the version that page names.
+ */
+data class Update(
     val version: String,
     val notes: String,
-    val apkUrl: String,
-    val pageUrl: String,
-    val sizeBytes: Long
+    /** The release's `page.html`: a screen update, no installer involved. */
+    val page: String? = null,
+    /** The version the PAGE names (`USFT_PAGE`), never the release's own number. */
+    val pageVersion: String? = null
 )
 
-/** What the Updates card is showing right now. */
-sealed interface UpdateState {
-    data object Idle : UpdateState
-    data object Checking : UpdateState
-    data object UpToDate : UpdateState
-    data class Available(val info: UpdateInfo) : UpdateState
-    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
-    data class Downloaded(val info: UpdateInfo) : UpdateState
-    data class Failed(val message: String) : UpdateState
-}
-
-/** Where Android's downloader has got to with the APK. */
-data class DownloadSnapshot(val status: Int, val progress: Float, val reason: Int)
-
-class UpdateException(message: String) : Exception(message)
-
 /**
- * Over-the-air updates, the Android version: ask GitHub for the newest release, then hand the APK
- * to Android's own downloader. The system installs the file from its notification, so USFT never
- * holds REQUEST_INSTALL_PACKAGES — an app that installs apps is what Play Protect blocks.
+ * Over-the-air updates, the way SideCut does them: read what the newest release is, and when it
+ * carries a newer page, fetch that page and swap it in place. Nothing is installed, nothing is
+ * downloaded to the phone's Downloads folder, and no service worker or PWA is involved.
+ *
+ * The answer comes from a small manifest published with the release (`updates.json`): the version,
+ * the page, its version and the notes. The GitHub API is the fallback for a release that predates
+ * the manifest; there the page's version is read from the page itself.
+ *
+ * This is the app's only use of the network besides the page itself.
  */
 object Updater {
 
-    private const val OWNER = "AnekTheGreat"
-    private const val REPO = "USFT"
-    private const val LATEST = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
-    private const val INSTALLER = "application/vnd.android.package-archive"
+    private const val TAG = "UsftUpdater"
+    private const val REPO = "AnekTheGreat/USFT"
 
-    /** Blocking. Returns the newer release, or null when this build is already the newest. */
-    fun check(current: String): UpdateInfo? {
-        val root = JSONObject(request(LATEST))
-        val tag = clean(root.optString("tag_name")).removePrefix("v").removePrefix("V").trim()
-        if (tag.isBlank()) throw UpdateException("The newest release has no version on it.")
+    /** `releases/latest/download/<asset>` always resolves to the newest release's copy. */
+    private const val MANIFEST = "https://github.com/$REPO/releases/latest/download/updates.json"
+    private const val DOWNLOADS = "https://github.com/$REPO/releases/download"
+    private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
-        val page = clean(root.optString("html_url"))
-            .ifBlank { "https://github.com/$OWNER/$REPO/releases" }
-        val notes = clean(root.optString("body"))
+    /** Runs [done] on a background thread. Null means "nothing newer", "offline", or "no answer". */
+    fun check(done: (Update?) -> Unit) {
+        Thread { done(fetch()) }.start()
+    }
 
-        var apkUrl: String? = null
-        var size = 0L
-        val assets = root.optJSONArray("assets")
-        if (assets != null) {
-            for (index in 0 until assets.length()) {
-                val asset = assets.optJSONObject(index) ?: continue
-                if (!asset.optString("name").endsWith(".apk", ignoreCase = true)) continue
-                apkUrl = clean(asset.optString("browser_download_url")).ifBlank { null }
-                size = asset.optLong("size", 0L)
-                break
+    /** A page, fetched whole. [limit] keeps a wrong URL from filling the phone. */
+    fun download(url: String, limit: Int = PageStore.MAX_BYTES): ByteArray? = try {
+        val c = open(url)
+        if (c.responseCode != 200) {
+            Log.w(TAG, "page answered ${c.responseCode}")
+            null
+        } else {
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            c.inputStream.use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > limit) break
+                    out.write(buffer, 0, read)
+                }
             }
+            if (total == 0 || total > limit) null else out.toByteArray()
         }
-        if (apkUrl == null) throw UpdateException("v$tag is published without an APK attached.")
-        if (compareVersions(tag, current) <= 0) return null
-        return UpdateInfo(tag, notes, apkUrl, page, size)
+    } catch (e: Exception) {
+        Log.w(TAG, "page unreachable: ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun open(url: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            setRequestProperty("User-Agent", "USFT-Android")
+            setRequestProperty("Accept", "application/json")
+            connectTimeout = 12000
+            readTimeout = 25000
+            instanceFollowRedirects = true
+        }
+
+    private fun fetch(): Update? = fromManifest(manifestText()) ?: fromApi(apiText())
+
+    private fun manifestText(): String? = try {
+        val c = open(MANIFEST)
+        val code = c.responseCode
+        if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else {
+            Log.w(TAG, "no manifest at the newest release ($code)")
+            null
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "manifest unreachable: ${e.javaClass.simpleName}")
+        null
     }
 
     /**
-     * Puts the APK in Downloads with Android's downloader, not in the app's own cache. The download
-     * keeps going when the app is closed, the notification installs it, and no permission is asked.
+     * {"version":"1.0","apk":"USFT-1.0.apk","size":...,
+     *  "notes":["..."],"page":"page.html","page_version":"1.0","page_url":"..."} - the same shape
+     * SideCut's and My Hub's manifests carry.
      */
-    fun enqueueDownload(context: Context, info: UpdateInfo): Long {
-        val request = DownloadManager.Request(Uri.parse(info.apkUrl))
-            .setTitle("USFT ${info.version}")
-            .setDescription("Update package")
-            .setMimeType(INSTALLER)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(false)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, apkName(info))
-        return runCatching { manager(context).enqueue(request) }
-            .getOrElse { throw UpdateException("The phone's downloader didn't take the file.") }
-    }
-
-    /** Null when the downloader no longer knows the request (cleared from Downloads, app data wiped). */
-    fun snapshot(context: Context, id: Long): DownloadSnapshot? {
-        val cursor = runCatching {
-            manager(context).query(DownloadManager.Query().setFilterById(id))
-        }.getOrNull() ?: return null
-        cursor.use {
-            if (!it.moveToFirst()) return null
-            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-            val done = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-            val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-            val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
-            return DownloadSnapshot(status, progress, reason)
-        }
-    }
-
-    /** Opens the system Downloads screen, where the APK installs with a tap. */
-    fun openDownloads(context: Context) {
-        runCatching {
-            context.startActivity(
-                Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
-    }
-
-    fun apkName(info: UpdateInfo): String = "USFT-${info.version}.apk"
-
-    private fun manager(context: Context): DownloadManager =
-        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-
-    private fun request(url: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 15_000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "USFT-Android")
-        }
+    private fun fromManifest(text: String?): Update? {
+        if (text == null) return null
         return try {
-            when (val code = connection.responseCode) {
-                404 -> throw UpdateException("No release has been published yet.")
-                403, 429 -> throw UpdateException("GitHub is limiting update checks. Try again in a minute.")
-                !in 200..299 -> throw UpdateException("GitHub answered $code.")
-                else -> connection.inputStream.bufferedReader().use { it.readText() }
+            val j = JSONObject(text)
+            val version = j.optString("version").removePrefix("v")
+            if (version.isEmpty()) {
+                Log.w(TAG, "the manifest names no version")
+                return null
             }
-        } finally {
-            connection.disconnect()
+            val notes = j.optJSONArray("notes")?.let { a ->
+                (0 until a.length()).joinToString("\n") { a.optString(it) }
+            } ?: j.optString("body", "")
+            val page = j.optString("page_url").takeIf { it.isNotEmpty() }
+            Update(
+                version,
+                notes,
+                page,
+                j.optString("page_version").takeIf { it.isNotEmpty() }
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "unreadable manifest: ${e.javaClass.simpleName}")
+            null
         }
     }
 
-    private fun clean(value: String): String =
-        if (value.isBlank() || value == "null") "" else value.trim()
-
-    private fun compareVersions(a: String, b: String): Int {
-        val left = numbers(a)
-        val right = numbers(b)
-        for (index in 0 until maxOf(left.size, right.size)) {
-            val one = left.getOrElse(index) { 0 }
-            val other = right.getOrElse(index) { 0 }
-            if (one != other) return one.compareTo(other)
+    private fun apiText(): String? = try {
+        val c = open(LATEST)
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        val code = c.responseCode
+        if (code == 200) c.inputStream.bufferedReader().use { it.readText() } else {
+            Log.w(TAG, "api answered $code")
+            null
         }
-        return 0
+    } catch (e: Exception) {
+        Log.w(TAG, "api unreachable: ${e.javaClass.simpleName}")
+        null
     }
 
-    private fun numbers(version: String): List<Int> =
-        Regex("\\d+").findAll(version).map { it.value.toIntOrNull() ?: 0 }.toList()
+    /** The API fallback: the release's tag, notes and its page asset (its version is read later). */
+    private fun fromApi(text: String?): Update? {
+        if (text == null) return null
+        return try {
+            val j = JSONObject(text)
+            val tag = j.optString("tag_name").removePrefix("v")
+            if (tag.isEmpty()) return null
+            var page: String? = null
+            val assets = j.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val a = assets.optJSONObject(i) ?: continue
+                    val name = a.optString("name")
+                    if (name == "page.html" || name == "USFT-page-$tag.html") {
+                        page = a.optString("browser_download_url").takeIf { it.isNotEmpty() }
+                        break
+                    }
+                }
+            }
+            if (page == null) {
+                // release.yml always attaches page.html beside the APK.
+                page = "$DOWNLOADS/v$tag/page.html"
+            }
+            Update(tag, j.optString("body", ""), page, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "unreadable release: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /** "1.10" is newer than "1.9": each part is compared as a number, never as text. */
+    fun newer(a: String, b: String): Boolean {
+        val x = a.split(".")
+        val y = b.split(".")
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val p = x.getOrNull(i)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+            val q = y.getOrNull(i)?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+            if (p != q) return p > q
+        }
+        return false
+    }
 }
