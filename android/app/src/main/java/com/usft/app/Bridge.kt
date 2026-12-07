@@ -33,6 +33,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun pickFile() = activity.runOnUiThread { activity.pickFile() }
 
+    /** A spreadsheet made in the page: the phone's save dialog decides where it is kept. */
+    @JavascriptInterface
+    fun saveFile(name: String, base64: String) = activity.saveFile(name, base64)
+
     @JavascriptInterface
     fun toast(message: String) = activity.runOnUiThread {
         Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()

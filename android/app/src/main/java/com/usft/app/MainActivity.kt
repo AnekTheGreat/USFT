@@ -62,6 +62,9 @@ class MainActivity : ComponentActivity() {
     /** A file handed to us before the page could take it. */
     private var pending: Pair<String, ByteArray>? = null
 
+    /** A spreadsheet made in the page, waiting for the phone to say where it goes. */
+    private var saving: Pair<String, ByteArray>? = null
+
     /** The APK's own version, for the "a new build exists" case. */
     val appVersion: String = BuildConfig.VERSION_NAME
 
@@ -242,9 +245,47 @@ class MainActivity : ComponentActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != PICK || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        read(uri)
+        when (requestCode) {
+            PICK -> read(uri)
+            SAVE -> write(uri)
+        }
+    }
+
+    /**
+     * The page made a spreadsheet and wants it kept: the phone's own save dialog picks the place,
+     * so the file lands in Documents or Drive like any other, and nothing is left in a cache the
+     * user cannot find. The bytes arrive as base64 because that is the only way across the bridge.
+     */
+    fun saveFile(name: String, base64: String) {
+        Thread {
+            val bytes = runCatching { Base64.decode(base64, Base64.DEFAULT) }.getOrNull()
+            runOnUiThread {
+                if (bytes == null) {
+                    toast("That spreadsheet did not come through")
+                    return@runOnUiThread
+                }
+                saving = name to bytes
+                runCatching { startActivityForResult(saveIntent(name), SAVE) }
+                    .onFailure {
+                        saving = null
+                        toast("This phone has nowhere to save files")
+                    }
+            }
+        }.start()
+    }
+
+    private fun write(uri: Uri) {
+        val (name, bytes) = saving ?: return
+        saving = null
+        Thread {
+            val ok = runCatching {
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("no stream")
+            }.isSuccess
+            runOnUiThread { toast(if (ok) "Saved $name" else "USFT could not save that file") }
+        }.start()
     }
 
     private fun read(uri: Uri) {
@@ -311,6 +352,12 @@ class MainActivity : ComponentActivity() {
             index = end
         }
         eval("window.usftEnd&&window.usftEnd()")
+    }
+
+    private fun saveIntent(name: String): Intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        putExtra(Intent.EXTRA_TITLE, name)
     }
 
     private fun pickIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -448,6 +495,7 @@ class MainActivity : ComponentActivity() {
         const val WATCHDOG = 9000L
 
         const val PICK = 41
+        const val SAVE = 42
         const val CHUNK = 400_000
         const val MAX_FILE = 60L * 1024 * 1024
     }
