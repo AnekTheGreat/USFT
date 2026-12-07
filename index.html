@@ -6,7 +6,7 @@
 <title>USFT</title>
 <!-- usft-page: this is the screen USFT draws. An over-the-air copy must carry this word and a
      USFT_PAGE of its own, or the shell refuses it and keeps the copy it shipped with. -->
-<meta name="usft-page" content="1.1">
+<meta name="usft-page" content="1.2">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
 <style>
@@ -136,7 +136,7 @@ th:first-child{z-index:3}
 <input type="file" id="fi" accept=".xlsx,.xlsm,.xls,.ods,.csv,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden>
 <!--SHEETJS--><script src="xlsx.mini.min.js"></script>
 <script>
-const USFT_PAGE='1.1',$=s=>document.querySelector(s),M=$('#m');
+const USFT_PAGE='1.2',$=s=>document.querySelector(s),M=$('#m');
 /* The Android shell. Absent when the page is opened in a browser, where everything below still works. */
 const Native=window.Usft||null;
 const I=p=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -350,6 +350,8 @@ async function exportDoc(){
   await saveNow();
   const bytes=XLSX.write(wb,{type:'array',bookType:'xlsx'}),name=docName();
   if(Native&&Native.saveFile)Native.saveFile(name,b64(bytes));
+  // A shell from before this screen cannot hand a file to the phone; say so instead of doing nothing.
+  else if(Native)toast('Install the newest USFT to save a copy to your phone');
   else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
  }catch(e){toast('Could not make that file: '+(e.message||e))}
  busy(false);
