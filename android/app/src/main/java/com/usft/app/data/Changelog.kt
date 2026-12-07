@@ -15,9 +15,22 @@ data class ReleaseNote(
 object Changelog {
 
     /** The version this build reports. Must match versionName in app/build.gradle. */
-    const val APP_VERSION = "0.7"
+    const val APP_VERSION = "0.8"
 
     val notes: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            version = "0.8",
+            date = "December 7, 2026 · 12:20 AM EST",
+            title = "Links that open, and a back button that stays in the app",
+            items = listOf(
+                "Your phone's back button now walks back through USFT instead of closing it: a search closes first, a sheet goes back to your file list, and Settings goes back to where you came from.",
+                "Leaving the app is a question now: the file list asks Yes or No, so a stray press while reading never drops you out of it.",
+                "Links written with Excel's HYPERLINK() function work: =HYPERLINK(\"#'Sheet 2'!A1\",\"Go\") on a summary tab jumps to that tab and row the way it does in Excel, instead of showing the name as plain text.",
+                "Web addresses written without a scheme (www.example.com) open in the browser, and mailto: and tel: links open the app that handles them.",
+                "Both ways Excel stores a link are read: the cell's own hyperlink and the address kept in the sheet's side file, including the namespaced r:id Excel writes for them.",
+                "A link that names a range (A1:A4), or a tab with an apostrophe in its name, resolves to the first cell it covers."
+            )
+        ),
         ReleaseNote(
             version = "0.7",
             date = "December 6, 2026 · 5:10 PM EST",

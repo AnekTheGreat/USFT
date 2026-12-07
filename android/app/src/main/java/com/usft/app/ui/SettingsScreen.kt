@@ -2,6 +2,7 @@ package com.usft.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +77,9 @@ fun SettingsScreen(
 ) {
     var tab by remember { mutableStateOf(initialTab) }
     val tabs = SettingsTab.entries
+
+    // Back leaves Settings the same way the arrow does, instead of dropping out of the app.
+    BackHandler { onBack() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

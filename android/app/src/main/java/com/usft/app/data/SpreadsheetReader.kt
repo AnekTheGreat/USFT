@@ -34,6 +34,16 @@ object SpreadsheetReader {
     /** A cell reference as links write it: "B7", "$B$7", "AA12". */
     private val CELL_REF = Regex("^\\$?([A-Za-z]{1,3})\\$?([0-9]{1,7})$")
 
+    /**
+     * Excel's HYPERLINK function, which is a formula rather than a cell hyperlink:
+     * =HYPERLINK("https://example.com") or =HYPERLINK("#'Sheet 2'!A1","Go"). The friendly name
+     * is optional here; the address is the part that matters.
+     */
+    private val HYPERLINK_FORMULA = Regex(
+        "^\\s*HYPERLINK\\s*\\(\\s*\"((?:[^\"]|\"\")*)\"(?:\\s*,\\s*\"(?:[^\"]|\"\")*\")?\\s*\\)\\s*$",
+        RegexOption.IGNORE_CASE
+    )
+
     /** Excel's own blue, for a data bar whose colour is a theme colour we cannot resolve here. */
     private const val DEFAULT_BAR_COLOR = 0xFF638EC6
 
@@ -146,6 +156,10 @@ object SpreadsheetReader {
             var inValue = false
             var inInlineString = false
             var inline = StringBuilder()
+            // A cell's formula, and the link it names when that formula is HYPERLINK(...).
+            var inFormula = false
+            var formula = StringBuilder()
+            var formulaLink: CellLink? = null
             // Where the cell being read sits, so its raw number can be filed under it.
             var cellRow = 0
             var cellNumber = false
@@ -206,15 +220,24 @@ object SpreadsheetReader {
                         }
                         "v" -> inValue = true
                         "is" -> inInlineString = true
+                        "f" -> {
+                            inFormula = true
+                            formula = StringBuilder()
+                        }
                         // A cell that opens another tab (or a web address). Excel writes these
-                        // after the sheet's data, one per linked cell.
+                        // after the sheet's data, one per linked cell. The relationship id is
+                        // namespaced (r:id), so it is looked up in every shape a parser gives it.
                         "hyperlink" -> {
-                            val key = parser.getAttributeValue(null, "ref")?.let { cellRef(it) }
+                            // A ref can cover a range ("A1:A4"); the first cell is the one that
+                            // carries the link on screen.
+                            val key = attribute(parser, "ref")
+                                ?.substringBefore(':')
+                                ?.let { cellRef(it) }
                             if (key != null) {
                                 val link = hyperlink(
                                     sheetName,
-                                    parser.getAttributeValue(null, "location"),
-                                    parser.getAttributeValue(null, "r:id")?.let { external[it] }
+                                    attribute(parser, "location"),
+                                    attribute(parser, "r:id", "id")?.let { external[it] }
                                 )
                                 if (link != null) links[key] = link
                             }
@@ -223,10 +246,15 @@ object SpreadsheetReader {
                     XmlPullParser.TEXT -> {
                         if (inValue) value = (value ?: "") + parser.text
                         if (inInlineString) inline.append(parser.text)
+                        if (inFormula) formula.append(parser.text)
                     }
                     XmlPullParser.END_TAG -> when (parser.name) {
                         "v" -> inValue = false
                         "is" -> inInlineString = false
+                        "f" -> {
+                            inFormula = false
+                            formulaLink = linkFromFormula(sheetName, formula.toString())
+                        }
                         "c" -> {
                             if (column < MAX_COLS) {
                                 val text = cellText(
@@ -239,7 +267,12 @@ object SpreadsheetReader {
                                     value?.trim()?.toDoubleOrNull()
                                         ?.let { numbers[CellKey(cellRow, column)] = it }
                                 }
+                                // =HYPERLINK("...") is a formula, not a <hyperlink>, and the
+                                // sheet only stores the name it showed. The link it asked for is
+                                // filed here, so the cell is tappable the way it is in Excel.
+                                formulaLink?.let { links[CellKey(cellRow, column)] = it }
                             }
+                            formulaLink = null
                             column++
                         }
                         "row" -> rows.add(trimRow(row))
@@ -364,20 +397,64 @@ object SpreadsheetReader {
         externalTarget: String?
     ): CellLink? {
         val target = location?.trim().orEmpty()
+        if (target.isNotEmpty()) return linkTarget(currentSheet, target)
+        val external = externalTarget?.trim().orEmpty()
+        if (external.isEmpty()) return null
+        return linkTarget(currentSheet, external)
+    }
+
+    /** =HYPERLINK("address","name") -> the link the address names. */
+    private fun linkFromFormula(currentSheet: String, formula: String): CellLink? {
+        val address = HYPERLINK_FORMULA.matchEntire(formula)
+            ?.groupValues?.get(1)?.replace("\"\"", "\"")
+            ?.trim().orEmpty()
+        if (address.isEmpty()) return null
+        return linkTarget(currentSheet, address)
+    }
+
+    /**
+     * One address, in whichever way a sheet wrote it: a web address with or without its scheme, an
+     * address that starts with "#" (this workbook), or "'Tab'!B7" / "B7" (a place in it).
+     */
+    private fun linkTarget(currentSheet: String, address: String): CellLink? {
+        val target = address.trim()
+        if (target.isEmpty()) return null
         if (target.startsWith("http://", true) ||
             target.startsWith("https://", true) ||
-            target.startsWith("mailto:", true)
+            target.startsWith("mailto:", true) ||
+            target.startsWith("tel:", true)
         ) {
             return CellLink.UrlLink(target)
         }
-        if (target.isNotEmpty()) return sheetLink(currentSheet, target)
-        if (externalTarget != null) return CellLink.UrlLink(externalTarget)
+        // "www.example.com" with no scheme is still a web address to everyone who wrote it.
+        if (target.startsWith("www.", true)) return CellLink.UrlLink("https://$target")
+        if (target.startsWith("#")) return sheetLink(currentSheet, target)
+        if (target.contains("!")) return sheetLink(currentSheet, target)
+        // A bare "B7" names a place in this sheet; anything else is not something we can follow.
+        val cell = cellRef(target) ?: return null
+        return CellLink.SheetLink(currentSheet, cell.row, cell.column)
+    }
+
+    /** An attribute by any of its names, whichever way the parser reports a namespace prefix. */
+    private fun attribute(parser: XmlPullParser, vararg names: String): String? {
+        for (name in names) {
+            val value = parser.getAttributeValue(null, name)
+            if (!value.isNullOrEmpty()) return value
+        }
+        for (index in 0 until parser.attributeCount) {
+            val reported = parser.getAttributeName(index) ?: continue
+            val local = reported.substringAfter(':')
+            val matches = names.any { it == reported || it == local || it.substringAfter(':') == local }
+            if (!matches) continue
+            val value = parser.getAttributeValue(index)
+            if (!value.isNullOrEmpty()) return value
+        }
         return null
     }
 
     /** "'Sheet name'!B7", "#B7" or "Sheet name!B7" -> the tab, and the cell when it names one. */
     private fun sheetLink(currentSheet: String, location: String): CellLink? {
-        val text = location.removePrefix("#").trim()
+        val text = location.removePrefix("#").trim().removeSuffix("!")
         if (text.isEmpty()) return null
         val bang = text.lastIndexOf('!')
         if (bang < 0) {

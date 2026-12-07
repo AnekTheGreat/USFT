@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -93,6 +94,18 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit, onSettings: () -> Unit)
     val context = LocalContext.current
     val listState = rememberLazyListState()
 
+    // The phone's own back button walks back inside the file before it leaves it: a search closes
+    // first, then the sheet returns to the file list. Reading a workbook never gets cut off by a
+    // stray press. (The sheet menu and the cell popup are their own windows and take back first.)
+    BackHandler {
+        if (searching) {
+            searching = false
+            query = ""
+        } else {
+            onBack()
+        }
+    }
+
     val safeIndex = sheetIndex.coerceIn(0, workbook.sheets.lastIndex)
     val sheet = workbook.sheets[safeIndex]
     val rows = remember(sheet, query) {
@@ -130,7 +143,10 @@ fun ViewerScreen(workbook: Workbook, onBack: () -> Unit, onSettings: () -> Unit)
             }
             is CellLink.UrlLink -> {
                 val opened = runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(link.url))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
                 }.isSuccess
                 if (!opened) {
                     Toast.makeText(context, "Couldn't open that link", Toast.LENGTH_SHORT).show()

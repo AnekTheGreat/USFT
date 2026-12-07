@@ -3,22 +3,30 @@ package com.usft.app.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import com.usft.app.AppViewModel
 import com.usft.app.data.UpdateState
 
@@ -32,6 +40,14 @@ fun UsftApp(model: AppViewModel) {
     }
     val openPicker: () -> Unit = { picker.launch(pickIntent()) }
     val snackbar = remember { SnackbarHostState() }
+    val activity = LocalContext.current as? Activity
+
+    // Only the file list asks before leaving. The viewer and Settings each answer back with a step
+    // of their own, so pressing back in a file never drops out of the app.
+    var confirmExit by remember { mutableStateOf(false) }
+    BackHandler(enabled = !model.settingsOpen && model.workbook == null) {
+        confirmExit = true
+    }
 
     LaunchedEffect(model.error) {
         val message = model.error
@@ -87,6 +103,25 @@ fun UsftApp(model: AppViewModel) {
                 }
             }
         }
+    }
+
+    if (confirmExit) {
+        AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            title = { Text("Exit USFT?") },
+            text = {
+                Text("Your files stay on the phone, and the next launch opens on your recent files.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmExit = false
+                    activity?.finish()
+                }) { Text("Exit") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmExit = false }) { Text("Stay") }
+            }
+        )
     }
 
     val whatsNew = model.whatsNew
