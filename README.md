@@ -7,7 +7,11 @@ web page (`index.html`), which is also where all of the look and the reading hap
 - Home page with recent files, kept on the phone
 - **New spreadsheet**: a blank workbook you type into, with sheets you add and rename, saved to the
   phone as a real `.xlsx` through the system save dialog
-- Cards view (one card per row) and Grid view (sticky header, tap to sort)
+- Every file you open is editable too: changes save on the phone, and **To phone** writes a `.xlsx`
+  that can be opened back into USFT — export, re-import, keep editing
+- **Settings**: theme, cards or grid as the default, table text size, striped rows and row numbers
+- Deleting a recent file asks first; it waits in **Recently deleted** for 30 days, with Restore
+- Cards view (one card per row) and Grid view (sticky header and row numbers, striped rows, tap to sort)
 - Search, sheet picker, and working links — stored hyperlinks, `=HYPERLINK(...)` formulas, and
   any cell that names another sheet (a summary tab that lists its own tabs)
 - Updates arrive over the air, the way SideCut's do: a new screen is one file, not an APK
@@ -75,5 +79,5 @@ Locally: `cd android && ./gradlew assembleRelease bundleRelease` (JDK 17 + Andro
 `android/testdata/make_sample.py <outdir>` writes `UStats.xlsx` (two sheets, one 60×40),
 `UStats.ods` and `UStats.csv` for testing the viewer without a real file.
 
-The viewer is read-only for files opened from the phone; spreadsheets started in USFT stay editable.
-No charts or images from the source file.
+Files opened from the phone are editable copies kept in USFT: typing saves to the phone, and **To
+phone** exports a new `.xlsx`. No charts or images from the source file.
