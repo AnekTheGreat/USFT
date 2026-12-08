@@ -4,6 +4,8 @@ A spreadsheet viewer made for a phone. It opens `.xlsx`, `.xlsm`, `.xls`, `.ods`
 on the device — no upload, no account, no server. The Android app is a small native shell around one
 web page (`index.html`), which is also where all of the look and the reading happens.
 
+Privacy policy: <https://anekthegreat.github.io/USFT/privacy-policy/>
+
 - Home page with recent files, kept on the phone
 - **New spreadsheet**: a blank workbook you type into, with sheets you add and rename, saved to the
   phone as a real `.xlsx` through the system save dialog
